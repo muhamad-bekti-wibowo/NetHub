@@ -5,6 +5,10 @@
 #endif
 
 #include "App.xaml.h"
+#include "nethub/platform/SystemIntegration.hpp"
+
+#include <filesystem>
+#include <thread>
 
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
@@ -38,6 +42,7 @@ void SettingsPage::SaveButton_Click(Windows::Foundation::IInspectable const&, Ro
     cfg.categorize_downloads = unbox_value_or<bool>(CategorizeCheck().IsChecked(), true);
     cfg.autostart = unbox_value_or<bool>(AutostartCheck().IsChecked(), false);
     cfg.browser_integration = unbox_value_or<bool>(BrowserCheck().IsChecked(), true);
+    const bool port_changed = cfg.ftp_port != vm_->Current().ftp_port;
     vm_->Save(cfg);
 
     wchar_t exe_buf[MAX_PATH]{};
@@ -45,6 +50,15 @@ void SettingsPage::SaveButton_Click(Windows::Foundation::IInspectable const&, Ro
     (void)vm_->ApplyAutostart(cfg.autostart, exe_buf);
 
     SavedNotice().Text(L"Pengaturan tersimpan.");
+
+    if (port_changed) {
+        const auto helper = std::filesystem::path(exe_buf).parent_path() / L"NetHub.Elevated.exe";
+        std::thread([helper, cfg] {
+            nethub::platform::FirewallClient::AddFtpRules(
+                helper, cfg.ftp_port, cfg.ftp_passive_port_start, cfg.ftp_passive_port_end);
+        }).detach();
+        SavedNotice().Text(L"Tersimpan. Setujui prompt admin untuk firewall, lalu mulai ulang FTP.");
+    }
 }
 
 }  // namespace winrt::NetHubApp::implementation

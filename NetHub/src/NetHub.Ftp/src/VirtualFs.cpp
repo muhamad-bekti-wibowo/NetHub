@@ -128,7 +128,7 @@ std::optional<std::filesystem::path> VirtualFs::Resolve(std::string_view current
     if (vpath.size() > 1) {
         rel = nethub::core::Utf8ToPath(vpath.substr(1));
     }
-    const std::filesystem::path candidate = (root_dir_ / rel).lexically_normal();
+    const std::filesystem::path candidate = (rel.empty() ? root_dir_ : (root_dir_ / rel).lexically_normal());
     if (!IsInsideRoot(candidate)) {
         return std::nullopt;
     }

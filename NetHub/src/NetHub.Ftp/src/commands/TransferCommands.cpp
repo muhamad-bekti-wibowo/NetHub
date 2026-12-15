@@ -1,4 +1,5 @@
 #include "../FtpSessionImpl.hpp"
+#include "nethub/ftp/SocketWait.hpp"
 
 #include <array>
 #include <charconv>
@@ -29,18 +30,22 @@ bool FtpSession::HandleTransferCommand(const ParsedCommand& cmd) {
     }
 
     if (cmd.verb == "PORT") {
-        if (data_channel_.ConfigurePort(cmd.arg)) {
+        if (data_channel_.ConfigurePort(cmd.arg) && data_channel_.ActiveIp() == client_ip_ &&
+            data_channel_.ActivePort() >= 1024) {
             SendLine("200 PORT command berhasil.");
         } else {
+            data_channel_.Close();
             SendLine("500 Argumen PORT tidak valid.");
         }
         return true;
     }
 
     if (cmd.verb == "EPRT") {
-        if (data_channel_.ConfigureEprt(cmd.arg)) {
+        if (data_channel_.ConfigureEprt(cmd.arg) && data_channel_.ActiveIp() == client_ip_ &&
+            data_channel_.ActivePort() >= 1024) {
             SendLine("200 EPRT command berhasil.");
         } else {
+            data_channel_.Close();
             SendLine("500 Argumen EPRT tidak valid.");
         }
         return true;
@@ -89,7 +94,7 @@ bool FtpSession::HandleTransferCommand(const ParsedCommand& cmd) {
 
         SendLine("150 Membuka koneksi data untuk " + cmd.arg + ".");
         std::error_code ec;
-        auto data_sock = data_channel_.OpenConnection(ec);
+        auto data_sock = data_channel_.OpenConnection(ec, client_ip_, closed_);
         if (!data_sock) {
             data_channel_.Close();
             SendLine("425 Tidak bisa membuka koneksi data.");
@@ -115,6 +120,10 @@ bool FtpSession::HandleTransferCommand(const ParsedCommand& cmd) {
             ifs.read(buf.data(), static_cast<std::streamsize>(buf.size()));
             const std::streamsize n = ifs.gcount();
             if (n <= 0) break;
+            if (!WaitSocket(data_sock->native_handle(), true, std::chrono::seconds(60), closed_)) {
+                ok = false;
+                break;
+            }
             asio::write(*data_sock, asio::buffer(buf.data(), static_cast<size_t>(n)), ec);
             if (ec) {
                 ok = false;
@@ -162,7 +171,7 @@ bool FtpSession::HandleTransferCommand(const ParsedCommand& cmd) {
 
         SendLine("150 Membuka koneksi data.");
         std::error_code ec;
-        auto data_sock = data_channel_.OpenConnection(ec);
+        auto data_sock = data_channel_.OpenConnection(ec, client_ip_, closed_);
         if (!data_sock) {
             data_channel_.Close();
             SendLine("425 Tidak bisa membuka koneksi data.");
@@ -197,6 +206,10 @@ bool FtpSession::HandleTransferCommand(const ParsedCommand& cmd) {
         uint64_t recv_bytes = 0;
         bool ok = true;
         for (;;) {
+            if (!WaitSocket(data_sock->native_handle(), false, std::chrono::seconds(60), closed_)) {
+                ok = false;
+                break;
+            }
             const size_t n = data_sock->read_some(asio::buffer(buf), ec);
             if (n > 0) {
                 ofs.write(buf.data(), static_cast<std::streamsize>(n));

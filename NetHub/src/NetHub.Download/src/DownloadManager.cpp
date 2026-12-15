@@ -79,6 +79,9 @@ std::string ExtractFilenameFromUrl(std::string_view url) {
 }
 
 std::string SanitizeFilename(std::string name) {
+    while (!name.empty() && (name.back() == '.' || name.back() == ' ')) {
+        name.pop_back();  // also rejects "." and ".."
+    }
     if (name.empty()) {
         return "download.bin";
     }
@@ -103,6 +106,34 @@ std::string SanitizeFilename(std::string name) {
         }
     }
     return name;
+}
+
+// Returns `wanted`, or "name (N).ext" when a file, a .part file or another record already uses it.
+std::filesystem::path MakeUniquePath(const std::filesystem::path& wanted,
+                                     const std::vector<DownloadRecord>& records,
+                                     int64_t own_id) {
+    auto taken = [&](const std::filesystem::path& candidate) {
+        std::error_code ec;
+        auto part = candidate;
+        part += L".part";
+        if (std::filesystem::exists(candidate, ec) || std::filesystem::exists(part, ec)) {
+            return true;
+        }
+        for (const auto& rec : records) {
+            if (rec.id != own_id &&
+                _wcsicmp(nethub::core::Utf8ToPath(rec.dest_path).c_str(), candidate.c_str()) == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    std::filesystem::path result = wanted;
+    for (int n = 1; taken(result); ++n) {
+        result = wanted.parent_path() / wanted.stem();
+        result += L" (" + std::to_wstring(n) + L")";
+        result += wanted.extension();
+    }
+    return result;
 }
 
 struct ProbeResult {
@@ -257,7 +288,8 @@ struct SegmentTransfer {
     CURL* easy{nullptr};
     std::vector<std::byte> buffer;
     bool paused_for_rate{false};
-    bool trimmed_by_split{false};
+    bool response_checked{false};
+    long http_code{0};
     std::chrono::steady_clock::time_point retry_at{};
     bool waiting_retry{false};
 };
@@ -269,6 +301,8 @@ struct DownloadManager::ActiveTaskState {
     std::vector<std::unique_ptr<SegmentTransfer>> transfers;
     bool pause_requested{false};
     bool cancel_requested{false};
+    bool remove_requested{false};
+    bool delete_file_on_remove{false};
     uint64_t bytes_since_last_tick{0};
     double current_speed_bps{0.0};
     std::chrono::steady_clock::time_point last_tick{std::chrono::steady_clock::now()};
@@ -297,6 +331,16 @@ void DownloadManager::Start() {
         return;
     }
     stop_requested_ = false;
+    {
+        // Anything still marked as running was interrupted by a crash or power loss.
+        std::scoped_lock lock(mutex_);
+        for (auto& rec : store_.ListDownloads()) {
+            if (rec.status == DownloadStatus::Downloading || rec.status == DownloadStatus::Probing) {
+                rec.status = DownloadStatus::Queued;
+                store_.UpdateDownload(rec);
+            }
+        }
+    }
     worker_thread_ = std::thread(&DownloadManager::WorkerLoop, this);
 }
 
@@ -339,6 +383,10 @@ int64_t DownloadManager::AddDownload(const AddDownloadRequest& request) {
     int64_t id = 0;
     {
         std::scoped_lock lock(mutex_);
+        const auto unique = MakeUniquePath(nethub::core::Utf8ToPath(rec.dest_path),
+                                           store_.ListDownloads(), 0);
+        rec.dest_path = nethub::core::PathToUtf8(unique);
+        rec.filename = nethub::core::PathToUtf8(unique.filename());
         id = store_.InsertDownload(rec);
     }
 
@@ -415,24 +463,21 @@ bool DownloadManager::Cancel(int64_t download_id) {
 }
 
 bool DownloadManager::Remove(int64_t download_id, bool delete_file) {
-    std::string dest_path;
     {
         std::scoped_lock lock(mutex_);
-        if (auto it = active_tasks_.find(download_id); it != active_tasks_.end()) {
-            it->second->cancel_requested = true;
-        }
-        if (auto rec = store_.GetDownload(download_id)) {
-            dest_path = rec->dest_path;
-        }
-        store_.DeleteDownload(download_id);
         speeds_bps_.erase(download_id);
-    }
-
-    std::error_code ec;
-    if (!dest_path.empty()) {
-        std::filesystem::remove(nethub::core::Utf8ToPath(dest_path + ".part"), ec);
-        if (delete_file) {
-            std::filesystem::remove(nethub::core::Utf8ToPath(dest_path), ec);
+        if (auto it = active_tasks_.find(download_id); it != active_tasks_.end()) {
+            // The worker owns the open file and the record, so it finishes the removal.
+            it->second->delete_file_on_remove = delete_file;
+            it->second->remove_requested = true;
+            it->second->cancel_requested = true;
+        } else if (auto rec = store_.GetDownload(download_id)) {
+            std::error_code ec;
+            std::filesystem::remove(nethub::core::Utf8ToPath(rec->dest_path + ".part"), ec);
+            if (delete_file && rec->status == DownloadStatus::Completed) {
+                std::filesystem::remove(nethub::core::Utf8ToPath(rec->dest_path), ec);
+            }
+            store_.DeleteDownload(download_id);
         }
     }
     cv_.notify_all();
@@ -501,6 +546,9 @@ std::vector<DownloadView> DownloadManager::ListDownloads() const {
     for (auto& rec : records) {
         DownloadView view;
         if (auto it = active_tasks_.find(rec.id); it != active_tasks_.end()) {
+            if (it->second->remove_requested) {
+                continue;
+            }
             view.record = it->second->record;
             view.speed_bps = it->second->current_speed_bps;
             for (const auto& s : view.record.segments) {
@@ -590,6 +638,16 @@ void DownloadManager::WorkerLoop() {
             return 0;
         }
 
+        const bool ranged = task->record.supports_range && task->record.total_bytes > 0;
+        if (!xfer->response_checked) {
+            curl_easy_getinfo(xfer->easy, CURLINFO_RESPONSE_CODE, &xfer->http_code);
+            // A ranged request answered with 200 would write the wrong bytes at this offset.
+            if (ranged ? xfer->http_code != 206 : (xfer->http_code < 200 || xfer->http_code >= 300)) {
+                return 0;
+            }
+            xfer->response_checked = true;
+        }
+
         Segment* seg = nullptr;
         for (auto& s : task->record.segments) {
             if (s.index == xfer->segment_index) {
@@ -603,21 +661,21 @@ void DownloadManager::WorkerLoop() {
 
         const uint64_t buffered_end = seg->current_offset + xfer->buffer.size();
         size_t accept = bytes;
-        if (task->record.total_bytes > 0 && task->record.supports_range) {
+        if (ranged) {
             if (buffered_end > seg->end_offset) {
-                xfer->trimmed_by_split = true;
                 return 0;
             }
             const uint64_t allowed_remaining = (seg->end_offset - buffered_end) + 1;
             accept = static_cast<size_t>(std::min<uint64_t>(bytes, allowed_remaining));
         }
 
-        const uint64_t g_allowed = ctx->manager->global_limiter_.TryConsume(accept);
-        const uint64_t t_allowed = task->limiter.TryConsume(accept);
-        if (g_allowed == 0 || t_allowed == 0) {
+        auto& global = ctx->manager->global_limiter_;
+        if (!global.Ready() || !task->limiter.Ready()) {
             xfer->paused_for_rate = true;
             return CURL_WRITEFUNC_PAUSE;
         }
+        global.Charge(accept);
+        task->limiter.Charge(accept);
 
         const auto* raw = reinterpret_cast<const std::byte*>(ptr);
         xfer->buffer.insert(xfer->buffer.end(), raw, raw + accept);
@@ -634,13 +692,27 @@ void DownloadManager::WorkerLoop() {
         }
 
         if (accept < bytes) {
-            xfer->trimmed_by_split = true;
-            return 0;
+            return 0;  // the rest now belongs to another segment
         }
         return bytes;
     };
 
-    auto attach_segment = [&](ActiveTaskState& task, Segment& seg) {
+    auto find_segment = [](ActiveTaskState& task, uint32_t index) -> Segment* {
+        for (auto& s : task.record.segments) {
+            if (s.index == index) return &s;
+        }
+        return nullptr;
+    };
+
+    auto attach_segment = [&](ActiveTaskState& task, uint32_t index) {
+        Segment* found = find_segment(task, index);
+        if (!found) return;
+        Segment& seg = *found;
+        if (!task.record.supports_range || task.record.total_bytes == 0) {
+            // Without Range support the server restarts from byte 0.
+            seg.current_offset = seg.start_offset;
+            task.record.downloaded_bytes = 0;
+        }
         auto xfer = std::make_unique<SegmentTransfer>();
         xfer->download_id = task.record.id;
         xfer->segment_index = seg.index;
@@ -659,6 +731,7 @@ void DownloadManager::WorkerLoop() {
 
         curl_easy_setopt(eh, CURLOPT_URL, task.record.url.c_str());
         curl_easy_setopt(eh, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(eh, CURLOPT_FAILONERROR, 1L);
         curl_easy_setopt(eh, CURLOPT_MAXREDIRS, 10L);
         curl_easy_setopt(eh, CURLOPT_SSL_VERIFYPEER, 1L);
         curl_easy_setopt(eh, CURLOPT_CONNECTTIMEOUT, 20L);
@@ -687,7 +760,21 @@ void DownloadManager::WorkerLoop() {
         task.transfers.push_back(std::move(xfer));
     };
 
+    auto detach_all = [&](ActiveTaskState& task) {
+        for (auto& xfer : task.transfers) {
+            if (xfer->easy != nullptr) {
+                flush_transfer_buffer(task, *xfer);
+                curl_multi_remove_handle(multi.get(), xfer->easy);
+                contexts.erase(xfer->easy);
+                curl_easy_cleanup(xfer->easy);
+                xfer->easy = nullptr;
+            }
+        }
+        task.transfers.clear();
+    };
+
     while (!stop_requested_) {
+      try {
         std::vector<int64_t> to_start;
         {
             std::scoped_lock lock(mutex_);
@@ -721,8 +808,13 @@ void DownloadManager::WorkerLoop() {
                 id, "Probing", "Checking server capabilities"});
 
             const ProbeResult probe = ProbeUrl(rec_opt->url, rec_opt->cookies, rec_opt->referrer);
+
+            std::scoped_lock lock(mutex_);
+            rec_opt = store_.GetDownload(id);
+            if (!rec_opt || rec_opt->status != DownloadStatus::Probing) {
+                continue;  // paused, cancelled or removed while probing
+            }
             if (!probe.ok) {
-                std::scoped_lock lock(mutex_);
                 rec_opt->status = DownloadStatus::Failed;
                 rec_opt->error_message = probe.error;
                 store_.UpdateDownload(*rec_opt);
@@ -750,8 +842,8 @@ void DownloadManager::WorkerLoop() {
                 if (etag_changed || mtime_changed) {
                     std::error_code ec;
                     std::filesystem::remove(part_path, ec);
-                    task->record.downloaded_bytes = 0;
                 }
+                task->record.downloaded_bytes = 0;
                 task->record.total_bytes = probe.total_bytes;
                 task->record.supports_range = probe.supports_range;
                 task->record.etag = probe.etag;
@@ -759,9 +851,12 @@ void DownloadManager::WorkerLoop() {
                 if (!probe.suggested_filename.empty()) {
                     const std::string safe_name = SanitizeFilename(probe.suggested_filename);
                     const auto parent = nethub::core::Utf8ToPath(task->record.dest_path).parent_path();
-                    task->record.filename = safe_name;
-                    task->record.dest_path =
-                        nethub::core::PathToUtf8(parent / nethub::core::Utf8ToPath(safe_name));
+                    if (safe_name != task->record.filename) {
+                        const auto unique = MakeUniquePath(
+                            parent / nethub::core::Utf8ToPath(safe_name), store_.ListDownloads(), id);
+                        task->record.filename = nethub::core::PathToUtf8(unique.filename());
+                        task->record.dest_path = nethub::core::PathToUtf8(unique);
+                    }
                 }
                 task->record.segments = SegmentScheduler::CreateInitialSegments(
                     task->record.total_bytes, task->record.segment_count, task->record.supports_range);
@@ -770,7 +865,6 @@ void DownloadManager::WorkerLoop() {
             const std::filesystem::path actual_part =
                 nethub::core::Utf8ToPath(task->record.dest_path + ".part");
             if (!task->writer.Open(actual_part, task->record.total_bytes, probe.known_size)) {
-                std::scoped_lock lock(mutex_);
                 task->record.status = DownloadStatus::Failed;
                 task->record.error_message = "Cannot open .part file for writing";
                 store_.UpdateDownload(task->record);
@@ -780,18 +874,15 @@ void DownloadManager::WorkerLoop() {
             }
 
             task->record.status = DownloadStatus::Downloading;
-            {
-                std::scoped_lock lock(mutex_);
-                store_.UpdateDownload(task->record);
-                store_.SaveSegments(task->record.id, task->record.segments);
-                active_tasks_.emplace(id, task);
-            }
+            store_.UpdateDownload(task->record);
+            store_.SaveSegments(task->record.id, task->record.segments);
+            active_tasks_.emplace(id, task);
 
             for (auto& seg : task->record.segments) {
                 if (seg.state != SegmentState::Completed &&
                     (!task->record.supports_range || seg.RemainingBytes(true) > 0 ||
                      task->record.total_bytes == 0)) {
-                    attach_segment(*task, seg);
+                    attach_segment(*task, seg.index);
                 } else if (seg.state != SegmentState::Completed) {
                     seg.state = SegmentState::Completed;
                 }
@@ -801,26 +892,28 @@ void DownloadManager::WorkerLoop() {
                 id, "Downloading", "Started"});
         }
 
-        // Unpause rate-limited handles and launch delayed retries
+        // Unpause rate-limited handles and launch delayed retries.
+        // The lock covers curl_multi_perform too: its callbacks modify the records the UI reads.
         const auto now = std::chrono::steady_clock::now();
-        {
-            std::scoped_lock lock(mutex_);
-            for (auto& [id, task] : active_tasks_) {
-                for (auto& xfer : task->transfers) {
-                    if (xfer->paused_for_rate && xfer->easy != nullptr) {
-                        xfer->paused_for_rate = false;
-                        curl_easy_pause(xfer->easy, CURLPAUSE_CONT);
-                    }
-                    if (xfer->waiting_retry && now >= xfer->retry_at) {
-                        xfer->waiting_retry = false;
-                        for (auto& seg : task->record.segments) {
-                            if (seg.index == xfer->segment_index) {
-                                attach_segment(*task, seg);
-                                break;
-                            }
-                        }
-                    }
+        std::unique_lock state_lock(mutex_);
+        for (auto& [id, task] : active_tasks_) {
+            std::vector<uint32_t> due;
+            auto& list = task->transfers;
+            for (auto it = list.begin(); it != list.end();) {
+                auto& xfer = **it;
+                if (xfer.paused_for_rate && xfer.easy != nullptr) {
+                    xfer.paused_for_rate = false;
+                    curl_easy_pause(xfer.easy, CURLPAUSE_CONT);
                 }
+                if (xfer.waiting_retry && now >= xfer.retry_at) {
+                    due.push_back(xfer.segment_index);
+                    it = list.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            for (const uint32_t index : due) {
+                attach_segment(*task, index);
             }
         }
 
@@ -844,7 +937,9 @@ void DownloadManager::WorkerLoop() {
             auto* task = ctx_it->second->task;
             auto* xfer = ctx_it->second->transfer;
 
-            flush_transfer_buffer(*task, *xfer);
+            const bool flushed = flush_transfer_buffer(*task, *xfer);
+            long http_code = 0;
+            curl_easy_getinfo(eh, CURLINFO_RESPONSE_CODE, &http_code);
 
             curl_multi_remove_handle(multi.get(), eh);
             curl_easy_cleanup(eh);
@@ -860,31 +955,45 @@ void DownloadManager::WorkerLoop() {
             }
 
             if (seg) {
+                const bool ranged = task->record.supports_range && task->record.total_bytes > 0;
+                const bool http_ok = ranged ? http_code == 206 : (http_code >= 200 && http_code < 300);
+                // A ranged segment is done only when every byte of it is on disk.
                 const bool seg_done =
-                    (result == CURLE_OK) ||
-                    (xfer->trimmed_by_split && seg->current_offset > seg->end_offset);
+                    flushed && http_ok &&
+                    (ranged ? seg->current_offset > seg->end_offset
+                            : result == CURLE_OK && seg->current_offset >= task->record.total_bytes);
+                const uint32_t index = seg->index;
 
                 if (seg_done) {
                     seg->state = SegmentState::Completed;
-                    if (task->record.supports_range && task->record.total_bytes > 0) {
+                    std::erase_if(task->transfers, [&](const auto& t) { return t.get() == xfer; });
+                    if (ranged) {
+                        // Split only from what is really written, or buffered bytes count twice.
+                        for (auto& other : task->transfers) {
+                            flush_transfer_buffer(*task, *other);
+                        }
                         if (auto spawned = SegmentScheduler::TrySplitLargestSegment(
                                 task->record.segments)) {
-                            attach_segment(*task, *spawned);
+                            attach_segment(*task, spawned->index);
                         }
                     }
                 } else if (!task->pause_requested && !task->cancel_requested && !stop_requested_) {
+                    const std::string reason =
+                        !flushed ? "Disk write failed"
+                        : (http_code != 0 && !http_ok) ? "HTTP " + std::to_string(http_code)
+                        : result == CURLE_OK ? "Incomplete response"
+                                             : curl_easy_strerror(result);
                     if (seg->retry_count < 5) {
                         ++seg->retry_count;
                         const int delay_sec = 1 << std::min<uint32_t>(seg->retry_count - 1, 4);
                         xfer->waiting_retry = true;
                         xfer->retry_at = now + std::chrono::seconds(delay_sec);
                         seg->state = SegmentState::Pending;
-                        logger_.Warn("Download",
-                                     "Segment #" + std::to_string(seg->index) +
-                                         " retry in " + std::to_string(delay_sec) + "s");
+                        logger_.Warn("Download", "Segment #" + std::to_string(index) + " " + reason +
+                                                     ", retry in " + std::to_string(delay_sec) + "s");
                     } else {
                         seg->state = SegmentState::Failed;
-                        task->record.error_message = curl_easy_strerror(result);
+                        task->record.error_message = reason;
                     }
                 }
             }
@@ -893,23 +1002,21 @@ void DownloadManager::WorkerLoop() {
         // Handle pauses, cancellations, completions, and progress events
         std::vector<int64_t> finished_ids;
         {
-            std::scoped_lock lock(mutex_);
             for (auto& [id, task] : active_tasks_) {
-                if (task->cancel_requested || task->pause_requested || stop_requested_) {
-                    for (auto& xfer : task->transfers) {
-                        if (xfer->easy != nullptr) {
-                            flush_transfer_buffer(*task, *xfer);
-                            curl_multi_remove_handle(multi.get(), xfer->easy);
-                            contexts.erase(xfer->easy);
-                            curl_easy_cleanup(xfer->easy);
-                            xfer->easy = nullptr;
-                        }
-                    }
+                if (task->cancel_requested || task->pause_requested) {
+                    detach_all(*task);
                     task->writer.Close();
 
+                    std::error_code ec;
+                    if (task->remove_requested) {
+                        std::filesystem::remove(
+                            nethub::core::Utf8ToPath(task->record.dest_path + ".part"), ec);
+                        store_.DeleteDownload(id);
+                        finished_ids.push_back(id);
+                        continue;
+                    }
                     if (task->cancel_requested) {
                         task->record.status = DownloadStatus::Cancelled;
-                        std::error_code ec;
                         std::filesystem::remove(
                             nethub::core::Utf8ToPath(task->record.dest_path + ".part"), ec);
                     } else {
@@ -951,7 +1058,21 @@ void DownloadManager::WorkerLoop() {
                         event_bus_.Publish(nethub::core::DownloadStatusChangedEvent{
                             id, "Failed", task->record.error_message});
                     } else {
-                        if (task->writer.FinalizeTo(nethub::core::Utf8ToPath(task->record.dest_path))) {
+                        task->writer.Close();
+                        auto target = nethub::core::Utf8ToPath(task->record.dest_path);
+                        std::error_code ec;
+                        if (!task->record.supports_range || task->record.total_bytes == 0) {
+                            // Drop leftovers of an earlier, longer attempt.
+                            std::filesystem::resize_file(task->writer.PartPath(),
+                                                         task->record.downloaded_bytes, ec);
+                        }
+                        if (std::filesystem::exists(target, ec)) {
+                            // Never overwrite a file that appeared while downloading.
+                            target = MakeUniquePath(target, store_.ListDownloads(), id);
+                            task->record.dest_path = nethub::core::PathToUtf8(target);
+                            task->record.filename = nethub::core::PathToUtf8(target.filename());
+                        }
+                        if (task->writer.FinalizeTo(target)) {
                             if (task->record.total_bytes == 0) {
                                 task->record.total_bytes = task->record.downloaded_bytes;
                             }
@@ -1000,12 +1121,38 @@ void DownloadManager::WorkerLoop() {
             }
         }
 
+        state_lock.unlock();
         if (still_running > 0) {
             curl_multi_wait(multi.get(), nullptr, 0, 25, nullptr);
         } else {
             std::unique_lock lock(mutex_);
             cv_.wait_for(lock, std::chrono::milliseconds(50));
         }
+      } catch (const std::exception& ex) {
+          logger_.Error("Download", std::string("Worker error: ") + ex.what());
+          std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      }
+    }
+
+    // Shutting down: keep progress and queue the downloads again for the next start.
+    try {
+        std::scoped_lock lock(mutex_);
+        for (auto& [id, task] : active_tasks_) {
+            detach_all(*task);
+            task->writer.Close();
+            if (task->remove_requested) {
+                store_.DeleteDownload(id);
+                continue;
+            }
+            task->record.status = task->cancel_requested ? DownloadStatus::Cancelled
+                                  : task->pause_requested ? DownloadStatus::Paused
+                                                          : DownloadStatus::Queued;
+            store_.UpdateDownload(task->record);
+            store_.SaveSegments(id, task->record.segments);
+        }
+        active_tasks_.clear();
+    } catch (const std::exception& ex) {
+        logger_.Error("Download", std::string("Shutdown error: ") + ex.what());
     }
 }
 

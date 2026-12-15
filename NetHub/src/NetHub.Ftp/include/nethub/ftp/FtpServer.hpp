@@ -22,7 +22,8 @@ struct FtpServerConfig {
     uint16_t passive_port_start{50000};
     uint16_t passive_port_end{50100};
     std::string bind_ip{"0.0.0.0"};
-    std::string advertise_ip{"127.0.0.1"};
+    std::string advertise_ip;  // empty = the address the client connected to
+    std::string mdns_ip;       // address announced over mDNS
     std::string mdns_name{"nethub"};
     bool allow_anonymous{false};
     std::string anonymous_root;
@@ -53,8 +54,10 @@ public:
     [[nodiscard]] std::vector<ActiveFtpSessionInfo> ActiveSessions() const;
 
 private:
+    static constexpr size_t kMaxSessions = 32;
+
     void DoAccept();
-    void RemoveSession(uint64_t session_id);
+    void ReapSessionsLocked(std::vector<std::shared_ptr<FtpSession>>& finished);
 
     friend class FtpSession;
 
@@ -73,7 +76,7 @@ private:
     MdnsAdvertiser mdns_;
 
     mutable std::mutex sessions_mutex_;
-    std::vector<std::weak_ptr<FtpSession>> sessions_;
+    std::vector<std::shared_ptr<FtpSession>> sessions_;
 };
 
 }  // namespace nethub::ftp

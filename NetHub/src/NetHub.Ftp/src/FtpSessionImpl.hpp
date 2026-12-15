@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 
 namespace nethub::ftp {
 
@@ -24,7 +25,9 @@ public:
                const FtpServerConfig& config);
 
     void Start();
-    void Stop();
+    void Stop();  // asks the session thread to end; safe from any thread
+    void Join();
+    [[nodiscard]] bool Done() const noexcept { return done_; }
 
     [[nodiscard]] ActiveFtpSessionInfo Snapshot() const;
 
@@ -36,7 +39,7 @@ public:
     bool HandleFileCommand(const ParsedCommand& cmd);
 
 private:
-    void ReadLoop();
+    void Run();
     void DispatchCommand(const ParsedCommand& cmd);
     std::string AdvertiseIp() const;
 
@@ -46,7 +49,8 @@ private:
     asio::ip::tcp::socket control_socket_;
     FtpServer& server_;
     const FtpServerConfig& config_;
-    asio::streambuf read_buf_;
+    std::thread thread_;
+    std::atomic<bool> done_{false};
 
     mutable std::mutex state_mutex_;
     std::string client_ip_;

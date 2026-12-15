@@ -21,12 +21,8 @@ void HotspotViewModel::SetOnUpdated(std::function<void()> callback) {
     on_updated_ = std::move(callback);
 }
 
-bool HotspotViewModel::ToggleHotspot() {
-    if (controller_.Hotspot().Status().active) {
-        controller_.StopHotspot();
-        return false;
-    }
-    return controller_.StartHotspotAndSyncFtp();
+void HotspotViewModel::ToggleHotspot() {
+    controller_.ToggleHotspotAsync();
 }
 
 void HotspotViewModel::UpdateConfig(nethub::core::HotspotPreference mode,

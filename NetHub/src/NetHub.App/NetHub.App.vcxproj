@@ -38,6 +38,8 @@
   <PropertyGroup>
     <IncludePath>$(WindowsSdkDir)Include\$(WindowsTargetPlatformVersion)\cppwinrt;$(IncludePath)</IncludePath>
     <OutDir>$(MSBuildThisFileDirectory)..\..\out\$(Platform)\$(Configuration)\NetHub.App\</OutDir>
+    <!-- CppWinRT evaluates this before GeneratedFilesDir is set, which puts the file in the source folder. -->
+    <XamlMetaDataProviderCpp>$(IntDir)Generated Files\XamlMetaDataProvider.cpp</XamlMetaDataProviderCpp>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -166,5 +168,7 @@
       </ClCompile>
     </ItemGroup>
   </Target>
+  <!-- On a clean build the *.xaml.g.h headers must exist before anything is compiled. -->
+  <Target Name="_NetHubXamlPass1" BeforeTargets="_NetHubPopulateXamlPass2References;MarkupCompilePass2" DependsOnTargets="ResolveReferences;MarkupCompilePass1" />
   <Target Name="AddProcessedXamlFilesToCopyLocal" DependsOnTargets="CopyGeneratedXaml" />
 </Project>

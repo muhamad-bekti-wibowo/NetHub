@@ -228,6 +228,13 @@ TEST(FtpServerIntegrationTest, FullSessionStorRestRetrMlsdRenameDelete) {
     EXPECT_EQ(client.Command("DELE renamed.txt").substr(0, 3), "250");
     EXPECT_EQ(client.Command("CDUP").substr(0, 3), "200");
     EXPECT_EQ(client.Command("RMD docs").substr(0, 3), "250");
+    // Deleting the FTP root must be refused, whatever way it is spelled.
+    for (const char* cmd : {"RMD /", "RMD .", "RMD docs/..", "XRMD ../.."}) {
+        EXPECT_EQ(client.Command(cmd).substr(0, 3), "553") << cmd;
+    }
+    EXPECT_TRUE(std::filesystem::exists(share_dir));
+    // FTP bounce: the data connection may only target the client itself.
+    EXPECT_EQ(client.Command("PORT 10,0,0,1,195,80").substr(0, 3), "500");
     EXPECT_EQ(client.Command("QUIT").substr(0, 3), "221");
 
     server.Stop();

@@ -5,6 +5,7 @@
 #endif
 
 #include "App.xaml.h"
+#include "QrView.hpp"
 
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
@@ -30,14 +31,27 @@ void FtpPage::RefreshUi() {
     ToggleServerButton().Content(box_value(running ? L"Hentikan FTP Server" : L"Mulai FTP Server"));
     ServerStatusText().Text(running ? L"Status: Aktif" : L"Status: Berhenti");
     FtpUrlText().Text(to_hstring("URL: " + vm_->FtpUrl()));
+    nethub::app::DrawQr(FtpQrCanvas(), running ? vm_->FtpUrl() : std::string{});
 
+    const int32_t index = UsersList().SelectedIndex();
+    const std::string selected =
+        index >= 0 && static_cast<size_t>(index) < user_names_.size()
+            ? user_names_[static_cast<size_t>(index)] : std::string{};
     UsersList().Items().Clear();
+    user_names_.clear();
     for (const auto& u : vm_->Users()) {
         const std::string line = u.username + " -> " + u.root_path + " [" +
                                  (u.can_read ? "R" : "") + (u.can_write ? "W" : "") +
-                                 (u.can_delete ? "D" : "") + "]";
+                                 (u.can_delete ? "D" : "") + "]" +
+                                 (u.enabled ? "" : " (nonaktif, simpan password baru)");
         UsersList().Items().Append(box_value(to_hstring(line)));
+        user_names_.push_back(u.username);
+        if (u.username == selected) {
+            UsersList().SelectedIndex(static_cast<int32_t>(user_names_.size()) - 1);
+        }
     }
+    UsersHintText().Text(user_names_.empty()
+                             ? L"Belum ada akun. Buat akun dulu agar bisa login FTP." : L"");
 
     SessionsList().Items().Clear();
     for (const auto& s : vm_->ActiveSessions()) {
@@ -56,6 +70,13 @@ void FtpPage::RefreshUi() {
 
 void FtpPage::ToggleServerButton_Click(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     vm_->ToggleServer();
+    RefreshUi();
+}
+
+void FtpPage::DeleteUserButton_Click(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    const int32_t index = UsersList().SelectedIndex();
+    if (index < 0 || static_cast<size_t>(index) >= user_names_.size()) return;
+    vm_->DeleteUser(user_names_[static_cast<size_t>(index)]);
     RefreshUi();
 }
 

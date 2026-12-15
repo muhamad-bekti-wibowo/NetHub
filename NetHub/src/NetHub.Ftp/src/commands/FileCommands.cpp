@@ -64,7 +64,7 @@ bool FtpSession::HandleFileCommand(const ParsedCommand& cmd) {
         }
         std::scoped_lock lock(state_mutex_);
         auto resolved = vfs_ ? vfs_->Resolve(current_dir_, cmd.arg) : std::nullopt;
-        if (!resolved || *resolved == vfs_->RootDir()) {
+        if (!resolved || VirtualFs::NormalizeVirtualPath(current_dir_, cmd.arg) == "/") {
             SendLine("553 Tidak ada izin.");
             return true;
         }
@@ -107,7 +107,8 @@ bool FtpSession::HandleFileCommand(const ParsedCommand& cmd) {
         std::scoped_lock lock(state_mutex_);
         auto resolved = vfs_ ? vfs_->Resolve(current_dir_, cmd.arg) : std::nullopt;
         std::error_code ec;
-        if (resolved && std::filesystem::exists(*resolved, ec)) {
+        if (resolved && VirtualFs::NormalizeVirtualPath(current_dir_, cmd.arg) != "/" &&
+            std::filesystem::exists(*resolved, ec)) {
             rename_from_ = nethub::core::PathToUtf8(*resolved);
             SendLine("350 Siap untuk rename.");
         } else {

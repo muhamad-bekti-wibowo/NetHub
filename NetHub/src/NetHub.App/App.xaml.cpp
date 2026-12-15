@@ -33,9 +33,18 @@ nethub::app::AppController& App::Controller() {
 }
 
 void App::OnLaunched(LaunchActivatedEventArgs const&) {
+    if (!instance_.TryAcquirePrimary()) {
+        std::string response;
+        (void)nethub::platform::SingleInstance::ForwardPayloadToPrimary(R"({"type":"show"})",
+                                                                        response);
+        ::ExitProcess(0);
+    }
     Controller().Initialize();
     window_ = make<MainWindow>();
-    window_.Activate();
+    // "--minimized" (autostart) keeps only the tray icon.
+    if (std::wstring_view(GetCommandLineW()).find(L"--minimized") == std::wstring_view::npos) {
+        window_.Activate();
+    }
 }
 
 }  // namespace winrt::NetHubApp::implementation

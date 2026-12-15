@@ -29,10 +29,11 @@ void AppController::Initialize() {
     ftp_server_ = std::make_unique<nethub::ftp::FtpServer>(*ftp_users_, event_bus_, *logger_);
     hotspot_ = std::make_unique<nethub::hotspot::HotspotManager>(*settings_, event_bus_, *logger_);
 
-    // Ensure at least one default FTP user exists on fresh install
-    if (ftp_users_->ListUsers().empty()) {
-        ftp_users_->CreateUser(
-            "nethub", "nethub123", settings_->Get().download_dir, true, true, false);
+    // Older builds created "nethub"/"nethub123". Disable it while it still has that password.
+    if (auto user = ftp_users_->Authenticate("nethub", "nethub123")) {
+        ftp_users_->UpdatePermissions(user->username, user->root_path, user->can_read,
+                                      user->can_write, user->can_delete, false);
+        logger_->Warn("FTP", "Disabled account 'nethub' with the default password");
     }
 
     downloads_->Start();
@@ -46,6 +47,7 @@ void AppController::Shutdown() {
     if (!initialized_) return;
 
     pipe_server_.Stop();
+    if (hotspot_thread_.joinable()) hotspot_thread_.join();
     if (ftp_server_) ftp_server_->Stop();
     if (hotspot_) hotspot_->Stop();
     if (downloads_) downloads_->Stop();
@@ -54,7 +56,16 @@ void AppController::Shutdown() {
     initialized_ = false;
 }
 
+std::string AppController::LanIp() const {
+    const auto hs = hotspot_->Status();
+    if (hs.active && !hs.ip_address.empty()) {
+        return hs.ip_address;
+    }
+    return nethub::hotspot::ClientMonitor::FindLanIp();
+}
+
 bool AppController::StartFtpUsingCurrentSettings() {
+    std::scoped_lock lock(ftp_mutex_);
     const auto cfg = settings_->Get();
     nethub::ftp::FtpServerConfig fcfg;
     fcfg.port = cfg.ftp_port;
@@ -65,22 +76,14 @@ bool AppController::StartFtpUsingCurrentSettings() {
     fcfg.allow_anonymous = cfg.ftp_allow_anonymous;
     fcfg.anonymous_root = cfg.download_dir;
 
-    const auto hs = hotspot_->Status();
-    if (hs.active && !hs.ip_address.empty()) {
-        fcfg.advertise_ip = hs.ip_address;
-        if (fcfg.bind_ip == "0.0.0.0" || fcfg.bind_ip.empty()) {
-            fcfg.bind_ip = "0.0.0.0";
-        }
-    } else if (cfg.ftp_bind_ip != "0.0.0.0" && !cfg.ftp_bind_ip.empty()) {
-        fcfg.advertise_ip = cfg.ftp_bind_ip;
-    } else {
-        fcfg.advertise_ip = "127.0.0.1";
-    }
+    // advertise_ip stays empty: PASV answers with the address each client connected to.
+    fcfg.mdns_ip = LanIp();
 
     return ftp_server_->Start(fcfg);
 }
 
 void AppController::StopFtp() {
+    std::scoped_lock lock(ftp_mutex_);
     if (ftp_server_) {
         ftp_server_->Stop();
     }
@@ -102,11 +105,46 @@ void AppController::StopHotspot() {
     }
 }
 
+void AppController::ToggleHotspotAsync() {
+    if (hotspot_busy_.exchange(true)) return;
+    if (hotspot_thread_.joinable()) hotspot_thread_.join();
+    hotspot_thread_ = std::thread([this] {
+        try {
+            if (hotspot_->Status().active) {
+                StopHotspot();
+            } else {
+                StartHotspotAndSyncFtp();
+            }
+        } catch (const std::exception& ex) {
+            logger_->Error("Hotspot", ex.what());
+        } catch (...) {
+            logger_->Error("Hotspot", "Unknown hotspot error");
+        }
+        hotspot_busy_ = false;
+        const auto st = hotspot_->Status();
+        event_bus_.Publish(nethub::core::HotspotStatusEvent{
+            st.active, "", st.ssid, st.ip_address, st.error_message});
+    });
+}
+
+void AppController::SetOnShowRequested(std::function<void()> callback) {
+    std::scoped_lock lock(show_mutex_);
+    on_show_ = std::move(callback);
+}
+
 std::string AppController::HandlePipeRequest(std::string_view request_json) {
     try {
         const auto j = nlohmann::json::parse(request_json);
         const std::string type = j.value("type", "");
+        if (type == "show") {
+            std::scoped_lock lock(show_mutex_);
+            if (on_show_) on_show_();
+            return R"({"ok":true})";
+        }
         if (type == "add_download") {
+            if (!settings_->Get().browser_integration) {
+                return R"({"ok":false,"error":"Browser integration is disabled"})";
+            }
             nethub::download::AddDownloadRequest req;
             req.url = j.value("url", "");
             req.filename = j.value("filename", "");

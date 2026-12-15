@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArh0hPP8uvDaYyn2z9ZY3OiTBOpPjBX7XRp1pe0+PJLU6ETRFCoM5BSjdcQP7MovWZ7oUTieSStsRMgXz9rIKbUTNExNCOI/cVvvKIHfsdGP85VFHjH+/8WHEd8HZpM1Apyptv3sT6kXj4X4u3KqHtq76i8lNy7DS8JsrlAu2S7iMAOjzgeQNg4567U6jpYlGo/8WDR8RKXbrI4eAQYrdebLRMoRR9D+8tKeJyiP8c7qwl1gxMxrIY5x5wnPaW83qnu+6c1awv+PyNnxV5lPh+KhWaowQMZte0md2vXD3bf/4BkCqFrQyGCiUe67owZhoaw6+0xYj0wziGw732/BMGQIDAQAB",
   "name": "NetHub Download Manager Integration",
   "version": "1.0.0",
   "description": "Menangkap download dari Chrome dan Edge untuk diteruskan ke NetHub Multi-Segment Download Manager.",

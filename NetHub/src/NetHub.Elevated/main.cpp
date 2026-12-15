@@ -59,7 +59,11 @@ bool AddInboundTcpRule(INetFwRules* rules, const wchar_t* name, const std::wstri
     rule->put_LocalPorts(bports);
     rule->put_Direction(NET_FW_RULE_DIR_IN);
     rule->put_Action(NET_FW_ACTION_ALLOW);
-    rule->put_Profiles(NET_FW_PROFILE2_PRIVATE | NET_FW_PROFILE2_DOMAIN);
+    // Hotspot networks are often "Public", so allow all profiles but only the local subnet.
+    BSTR bremote = SysAllocString(L"LocalSubnet");
+    rule->put_RemoteAddresses(bremote);
+    SysFreeString(bremote);
+    rule->put_Profiles(NET_FW_PROFILE2_ALL);
     rule->put_Enabled(VARIANT_TRUE);
 
     const HRESULT hr = rules->Add(rule.ptr);

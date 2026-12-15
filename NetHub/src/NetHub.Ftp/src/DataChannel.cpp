@@ -1,4 +1,5 @@
 #include "nethub/ftp/DataChannel.hpp"
+#include "nethub/ftp/SocketWait.hpp"
 
 #include <charconv>
 #include <vector>
@@ -122,17 +123,26 @@ bool DataChannel::ConfigureEprt(std::string_view arg) {
     return true;
 }
 
-std::unique_ptr<asio::ip::tcp::socket> DataChannel::OpenConnection(std::error_code& ec) {
+std::unique_ptr<asio::ip::tcp::socket> DataChannel::OpenConnection(std::error_code& ec,
+                                                                   const std::string& client_ip,
+                                                                   const std::atomic<bool>& abort) {
     ec.clear();
     auto sock = std::make_unique<asio::ip::tcp::socket>(io_);
     if (mode_ == DataMode::Passive && acceptor_) {
+        if (!WaitSocket(acceptor_->native_handle(), false, std::chrono::seconds(15), abort)) {
+            ec = asio::error::timed_out;
+            return nullptr;
+        }
         acceptor_->accept(*sock, ec);
         if (ec) {
             return nullptr;
         }
-        return sock;
-    }
-    if (mode_ == DataMode::Active && !active_ip_.empty() && active_port_ > 0) {
+        const auto peer = sock->remote_endpoint(ec);
+        if (ec || peer.address().to_string() != client_ip) {
+            ec = asio::error::access_denied;
+            return nullptr;
+        }
+    } else if (mode_ == DataMode::Active && !active_ip_.empty() && active_port_ > 0) {
         const auto addr = asio::ip::make_address(active_ip_, ec);
         if (ec) {
             return nullptr;
@@ -141,10 +151,14 @@ std::unique_ptr<asio::ip::tcp::socket> DataChannel::OpenConnection(std::error_co
         if (ec) {
             return nullptr;
         }
-        return sock;
+    } else {
+        ec = asio::error::not_connected;
+        return nullptr;
     }
-    ec = asio::error::not_connected;
-    return nullptr;
+    const DWORD send_timeout_ms = 60'000;
+    ::setsockopt(sock->native_handle(), SOL_SOCKET, SO_SNDTIMEO,
+                 reinterpret_cast<const char*>(&send_timeout_ms), sizeof(send_timeout_ms));
+    return sock;
 }
 
 void DataChannel::Close() {

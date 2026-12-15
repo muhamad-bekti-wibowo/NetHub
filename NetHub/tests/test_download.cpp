@@ -53,6 +53,7 @@ public:
     }
 
     [[nodiscard]] uint16_t Port() const noexcept { return port_; }
+    void FailNextSegmentRequest() { fail_once_ = true; }
     [[nodiscard]] int RangeRequestCount() const noexcept { return range_requests_.load(); }
 
 private:
@@ -111,6 +112,15 @@ private:
             }
         }
 
+        // Every request except the "bytes=0-0" probe belongs to a segment.
+        if (is_range && !(start == 0 && end == 0) && fail_once_.exchange(false)) {
+            const std::string error =
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 9\r\n"
+                "Connection: close\r\n\r\nERRORPAGE";
+            asio::write(sock, asio::buffer(error), ec);
+            return;
+        }
+
         const size_t len = (start <= end && start < total) ? (end - start + 1) : 0;
         std::ostringstream hdr;
         if (is_range) {
@@ -139,6 +149,7 @@ private:
     uint16_t port_{0};
     std::atomic<bool> running_{false};
     std::atomic<int> range_requests_{0};
+    std::atomic<bool> fail_once_{false};
     std::thread thread_;
 };
 
@@ -312,6 +323,88 @@ TEST(DownloadManagerIntegrationTest, QueuePauseResumeAndCancel) {
 
     ASSERT_TRUE(completed);
     EXPECT_EQ(std::filesystem::file_size(root / "downloads" / "paused.bin"), payload.size());
+}
+
+struct ManagerFixture {
+    std::filesystem::path root;
+    nethub::core::Database db;
+    nethub::core::SettingsStore settings;
+    nethub::core::EventBus bus;
+    nethub::core::Logger logger;
+
+    explicit ManagerFixture(const char* name)
+        : root(MakeTempDir(name)),
+          db(root / "nethub.db"),
+          settings(root / "settings.json"),
+          logger(root / "logs") {
+        db.Migrate();
+        settings.Load();
+        settings.Update([&](nethub::core::AppSettings& s) {
+            s.download_dir = nethub::core::PathToUtf8(root / "downloads");
+            s.categorize_downloads = false;
+        });
+        std::filesystem::create_directories(root / "downloads");
+    }
+};
+
+TEST(DownloadManagerIntegrationTest, RetriesHttpErrorAndKeepsExistingFile) {
+    ManagerFixture f("dl_retry");
+    const std::vector<uint8_t> payload(1024ULL * 1024ULL, 0x5A);
+    LocalRangeHttpServer server(payload);
+    server.FailNextSegmentRequest();
+    std::ofstream(f.root / "downloads" / "data.bin") << "milik user";
+
+    nethub::download::DownloadManager mgr(f.db, f.settings, f.bus, f.logger);
+    mgr.Start();
+    nethub::download::AddDownloadRequest req;
+    req.url = "http://127.0.0.1:" + std::to_string(server.Port()) + "/data.bin";
+    req.segments = 4;
+    const int64_t id = mgr.AddDownload(req);
+
+    bool completed = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    while (!completed && std::chrono::steady_clock::now() < deadline) {
+        const auto view = mgr.GetDownload(id);
+        completed = view && view->record.status == nethub::download::DownloadStatus::Completed;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    mgr.Stop();
+    ASSERT_TRUE(completed);
+
+    EXPECT_EQ(std::filesystem::file_size(f.root / "downloads" / "data.bin"), 10U);
+    std::ifstream ifs(f.root / "downloads" / "data (1).bin", std::ios::binary);
+    const std::vector<uint8_t> actual((std::istreambuf_iterator<char>(ifs)),
+                                      std::istreambuf_iterator<char>());
+    EXPECT_EQ(actual, payload);
+}
+
+TEST(DownloadManagerIntegrationTest, StopKeepsDownloadQueuedAndRemoveWhileActiveIsSafe) {
+    ManagerFixture f("dl_remove");
+    LocalRangeHttpServer server(std::vector<uint8_t>(4ULL * 1024ULL * 1024ULL, 1));
+    nethub::download::AddDownloadRequest req;
+    req.url = "http://127.0.0.1:" + std::to_string(server.Port()) + "/big.bin";
+    req.speed_limit_bps = 1024;  // stays active
+
+    int64_t id = 0;
+    {
+        nethub::download::DownloadManager mgr(f.db, f.settings, f.bus, f.logger);
+        mgr.Start();
+        id = mgr.AddDownload(req);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        mgr.Stop();
+        const auto view = mgr.GetDownload(id);
+        ASSERT_TRUE(view.has_value());
+        EXPECT_EQ(view->record.status, nethub::download::DownloadStatus::Queued);
+    }
+
+    nethub::download::DownloadManager mgr(f.db, f.settings, f.bus, f.logger);
+    mgr.Start();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));  // past one database flush
+    EXPECT_TRUE(mgr.Remove(id, true));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_TRUE(mgr.ListDownloads().empty());
+    EXPECT_FALSE(std::filesystem::exists(f.root / "downloads" / "big.bin.part"));
+    mgr.Stop();
 }
 
 }  // namespace

@@ -46,6 +46,18 @@ uint64_t TokenBucketRateLimiter::TryConsume(uint64_t requested) {
     return static_cast<uint64_t>(grant);
 }
 
+bool TokenBucketRateLimiter::Ready() {
+    std::scoped_lock lock(mutex_);
+    if (rate_bps_ == 0) return true;
+    RefillLocked(std::chrono::steady_clock::now());
+    return tokens_ >= 1.0;
+}
+
+void TokenBucketRateLimiter::Charge(uint64_t bytes) {
+    std::scoped_lock lock(mutex_);
+    if (rate_bps_ != 0) tokens_ -= static_cast<double>(bytes);
+}
+
 void TokenBucketRateLimiter::RefillLocked(std::chrono::steady_clock::time_point now) {
     const double elapsed =
         std::chrono::duration<double>(now - last_refill_).count();

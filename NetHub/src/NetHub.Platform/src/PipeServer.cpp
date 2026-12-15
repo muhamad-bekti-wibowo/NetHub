@@ -2,6 +2,7 @@
 
 #include <Windows.h>
 #include <array>
+#include <string>
 
 namespace nethub::platform {
 
@@ -60,12 +61,24 @@ void PipeServer::ServerLoop() {
 
         if (connected) {
             std::array<char, 16384> buf{};
-            DWORD bytes_read = 0;
-            if (ReadFile(pipe, buf.data(), static_cast<DWORD>(buf.size()), &bytes_read, nullptr) &&
-                bytes_read > 0) {
+            std::string request;
+            bool complete = false;
+            while (request.size() <= 1024 * 1024) {
+                DWORD bytes_read = 0;
+                const BOOL ok = ReadFile(pipe, buf.data(), static_cast<DWORD>(buf.size()),
+                                         &bytes_read, nullptr);
+                const DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+                request.append(buf.data(), bytes_read);
+                if (ok) {
+                    complete = true;
+                    break;
+                }
+                if (error != ERROR_MORE_DATA) break;
+            }
+            if (complete && !request.empty()) {
                 std::string resp = R"({"ok":false})";
                 if (handler_) {
-                    resp = handler_(std::string_view(buf.data(), bytes_read));
+                    resp = handler_(request);
                 }
                 DWORD bytes_written = 0;
                 WriteFile(pipe, resp.data(), static_cast<DWORD>(resp.size()), &bytes_written,

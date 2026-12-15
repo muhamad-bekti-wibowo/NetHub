@@ -63,7 +63,7 @@ bool FtpSession::HandleNavCommand(const ParsedCommand& cmd) {
 
         SendLine("150 Membuka koneksi data untuk daftar direktori.");
         std::error_code ec;
-        auto data_sock = data_channel_.OpenConnection(ec);
+        auto data_sock = data_channel_.OpenConnection(ec, client_ip_, closed_);
         if (!data_sock) {
             data_channel_.Close();
             SendLine("425 Tidak bisa membuka koneksi data.");

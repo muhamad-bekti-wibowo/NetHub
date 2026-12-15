@@ -91,6 +91,30 @@ std::string ClientMonitor::FindHotspotAdapterIp(bool offline_wifi_direct) {
     return offline_wifi_direct ? "" : "192.168.137.1";
 }
 
+std::string ClientMonitor::FindLanIp() {
+    ULONG size = 65536;
+    std::vector<uint8_t> buffer(size);
+    auto* list = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buffer.data());
+    if (GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS, nullptr, list, &size) != NO_ERROR) {
+        return "127.0.0.1";
+    }
+    std::string any;
+    for (auto* aa = list; aa != nullptr; aa = aa->Next) {
+        if (aa->OperStatus != IfOperStatusUp || aa->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+        for (auto* ua = aa->FirstUnicastAddress; ua != nullptr; ua = ua->Next) {
+            const auto* sin = reinterpret_cast<const sockaddr_in*>(ua->Address.lpSockaddr);
+            char ip_buf[INET_ADDRSTRLEN]{};
+            if (!inet_ntop(AF_INET, &sin->sin_addr, ip_buf, sizeof(ip_buf))) continue;
+            const std::string ip(ip_buf);
+            if (ip.rfind("169.254.", 0) == 0) continue;
+            // A default gateway means a real network, not a virtual (VM, WSL) adapter.
+            if (aa->FirstGatewayAddress != nullptr) return ip;
+            if (any.empty()) any = ip;
+        }
+    }
+    return any.empty() ? "127.0.0.1" : any;
+}
+
 std::vector<ConnectedClient> ClientMonitor::EnumerateClients(std::string_view hotspot_subnet_prefix) {
     std::vector<ConnectedClient> out;
     PMIB_IPNET_TABLE2 raw_table = nullptr;

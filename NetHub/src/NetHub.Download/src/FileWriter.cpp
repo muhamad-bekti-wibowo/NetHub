@@ -140,7 +140,7 @@ bool FileWriter::FinalizeTo(const std::filesystem::path& final_path) {
     }
 
     if (std::filesystem::exists(final_path, ec)) {
-        std::filesystem::remove(final_path, ec);
+        return false;  // never overwrite
     }
 
     std::filesystem::rename(part_path_, final_path, ec);

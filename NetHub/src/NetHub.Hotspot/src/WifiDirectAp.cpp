@@ -78,6 +78,11 @@ bool WifiDirectAp::Start(std::string_view ssid, std::string_view passphrase, std
             });
 
         impl_->publisher.Start();
+        // Start() is asynchronous: give the driver up to 5 s to leave "Created".
+        for (int i = 0; i < 50 && impl_->publisher.Status() ==
+                                      WiFiDirectAdvertisementPublisherStatus::Created; ++i) {
+            Sleep(100);
+        }
         if (impl_->publisher.Status() != WiFiDirectAdvertisementPublisherStatus::Started) {
             out_error = "Wi-Fi Direct AP gagal dimulai (cek dukungan driver Wi-Fi Direct).";
             Stop();

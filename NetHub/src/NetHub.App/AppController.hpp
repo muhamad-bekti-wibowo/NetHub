@@ -11,7 +11,11 @@
 #include "nethub/hotspot/HotspotManager.hpp"
 #include "nethub/platform/PipeServer.hpp"
 
+#include <atomic>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <string>
 #include <string_view>
 
@@ -35,11 +39,18 @@ public:
     [[nodiscard]] nethub::ftp::FtpServer& Ftp() noexcept { return *ftp_server_; }
     [[nodiscard]] nethub::hotspot::HotspotManager& Hotspot() noexcept { return *hotspot_; }
 
+    [[nodiscard]] std::string LanIp() const;
     bool StartFtpUsingCurrentSettings();
     void StopFtp();
 
     bool StartHotspotAndSyncFtp();
     void StopHotspot();
+    // Hotspot calls block on WinRT, so the UI and tray must use this.
+    void ToggleHotspotAsync();
+    [[nodiscard]] bool IsHotspotBusy() const noexcept { return hotspot_busy_; }
+
+    // Called when a second NetHub instance asks this one to show itself.
+    void SetOnShowRequested(std::function<void()> callback);
 
 private:
     std::string HandlePipeRequest(std::string_view request_json);
@@ -55,6 +66,11 @@ private:
     std::unique_ptr<nethub::hotspot::HotspotManager> hotspot_;
     nethub::platform::PipeServer pipe_server_;
     bool initialized_{false};
+    std::recursive_mutex ftp_mutex_;
+    std::thread hotspot_thread_;
+    std::atomic<bool> hotspot_busy_{false};
+    std::mutex show_mutex_;
+    std::function<void()> on_show_;
 };
 
 }  // namespace nethub::app

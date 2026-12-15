@@ -1,6 +1,7 @@
 #pragma once
 
 #include <asio.hpp>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -30,7 +31,12 @@ public:
     bool ConfigureEprt(std::string_view arg);
 
     // Opens the data TCP socket (accepts passive or connects active).
-    std::unique_ptr<asio::ip::tcp::socket> OpenConnection(std::error_code& ec);
+    // Passive connections are only accepted from `client_ip`.
+    std::unique_ptr<asio::ip::tcp::socket> OpenConnection(std::error_code& ec,
+                                                          const std::string& client_ip,
+                                                          const std::atomic<bool>& abort);
+    [[nodiscard]] const std::string& ActiveIp() const noexcept { return active_ip_; }
+    [[nodiscard]] uint16_t ActivePort() const noexcept { return active_port_; }
 
     void Close();
 

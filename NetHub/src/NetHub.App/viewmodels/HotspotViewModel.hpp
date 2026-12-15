@@ -14,7 +14,8 @@ public:
 
     void SetOnUpdated(std::function<void()> callback);
 
-    bool ToggleHotspot();
+    void ToggleHotspot();  // runs in the background
+    [[nodiscard]] bool IsBusy() const { return controller_.IsHotspotBusy(); }
     void UpdateConfig(nethub::core::HotspotPreference mode,
                       const std::string& ssid,
                       const std::string& password);

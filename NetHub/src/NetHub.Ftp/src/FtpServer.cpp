@@ -1,7 +1,8 @@
 #include "FtpSessionImpl.hpp"
+#include "nethub/ftp/SocketWait.hpp"
 
 #include <algorithm>
-#include <istream>
+#include <array>
 
 namespace nethub::ftp {
 
@@ -22,18 +23,17 @@ FtpSession::FtpSession(uint64_t id,
 }
 
 void FtpSession::Start() {
-    SendLine("220 NetHub FTP Server ready.");
-    ReadLoop();
+    thread_ = std::thread([self = shared_from_this()] { self->Run(); });
 }
 
 void FtpSession::Stop() {
-    if (closed_.exchange(true)) {
-        return;
+    closed_ = true;
+}
+
+void FtpSession::Join() {
+    if (thread_.joinable()) {
+        thread_.join();
     }
-    data_channel_.Close();
-    std::error_code ec;
-    control_socket_.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
-    control_socket_.close(ec);
 }
 
 ActiveFtpSessionInfo FtpSession::Snapshot() const {
@@ -66,39 +66,52 @@ std::string FtpSession::AdvertiseIp() const {
     return "127.0.0.1";
 }
 
-void FtpSession::ReadLoop() {
-    auto self = shared_from_this();
-    asio::async_read_until(
-        control_socket_,
-        read_buf_,
-        '\n',
-        [this, self](std::error_code ec, size_t) {
-            if (ec || closed_) {
-                server_.RemoveSession(id_);
-                return;
+// One thread per client: a slow transfer never blocks the other clients.
+void FtpSession::Run() {
+    constexpr size_t kMaxLineBytes = 8192;
+    try {
+        SendLine("220 NetHub FTP Server ready.");
+        std::string pending;
+        std::array<char, 1024> chunk{};
+        while (!closed_) {
+            const auto newline = pending.find('\n');
+            if (newline != std::string::npos) {
+                const std::string line = pending.substr(0, newline);
+                pending.erase(0, newline + 1);
+                if (auto parsed = CommandParser::Parse(line)) {
+                    DispatchCommand(*parsed);
+                }
+                continue;
             }
-
-            std::istream is(&read_buf_);
-            std::string line;
-            std::getline(is, line);
-
-            if (auto parsed = CommandParser::Parse(line)) {
-                DispatchCommand(*parsed);
+            if (pending.size() > kMaxLineBytes) {
+                SendLine("500 Perintah terlalu panjang.");
+                break;
             }
-
-            if (!closed_) {
-                ReadLoop();
-            } else {
-                server_.RemoveSession(id_);
+            if (!WaitSocket(control_socket_.native_handle(), false, std::chrono::seconds(300),
+                            closed_)) {
+                break;
             }
-        });
+            std::error_code ec;
+            const size_t n = control_socket_.read_some(asio::buffer(chunk), ec);
+            if (ec) break;
+            pending.append(chunk.data(), n);
+        }
+    } catch (const std::exception& ex) {
+        server_.logger_.Error("FTP", std::string("Session error: ") + ex.what());
+    }
+    closed_ = true;
+    data_channel_.Close();
+    std::error_code ec;
+    control_socket_.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
+    control_socket_.close(ec);
+    done_ = true;
 }
 
 void FtpSession::DispatchCommand(const ParsedCommand& cmd) {
     bool should_close = false;
     if (HandleAuthCommand(cmd, should_close)) {
         if (should_close) {
-            Stop();
+            closed_ = true;
         }
         return;
     }
@@ -166,15 +179,11 @@ bool FtpServer::Start(const FtpServerConfig& config) {
 
     DoAccept();
 
-    const unsigned int thread_count = 3;
-    workers_.reserve(thread_count);
-    for (unsigned int i = 0; i < thread_count; ++i) {
-        workers_.emplace_back([this] { io_.run(); });
-    }
+    workers_.emplace_back([this] { io_.run(); });  // accepts only
 
     if (!config_.mdns_name.empty()) {
         mdns_.Start(config_.mdns_name, bound_port_.load(),
-                    config_.advertise_ip.empty() ? "127.0.0.1" : config_.advertise_ip);
+                    config_.mdns_ip.empty() ? "127.0.0.1" : config_.mdns_ip);
     }
 
     event_bus_.Publish(nethub::core::FtpStatusEvent{
@@ -190,21 +199,6 @@ void FtpServer::Stop() {
 
     mdns_.Stop();
 
-    if (acceptor_) {
-        std::error_code ec;
-        acceptor_->close(ec);
-    }
-
-    {
-        std::scoped_lock lock(sessions_mutex_);
-        for (auto& wp : sessions_) {
-            if (auto sp = wp.lock()) {
-                sp->Stop();
-            }
-        }
-        sessions_.clear();
-    }
-
     io_.stop();
     for (auto& t : workers_) {
         if (t.joinable()) {
@@ -213,6 +207,14 @@ void FtpServer::Stop() {
     }
     workers_.clear();
     acceptor_.reset();
+
+    std::vector<std::shared_ptr<FtpSession>> sessions;
+    {
+        std::scoped_lock lock(sessions_mutex_);
+        sessions.swap(sessions_);
+    }
+    for (auto& s : sessions) s->Stop();
+    for (auto& s : sessions) s->Join();
     bound_port_ = 0;
 
     event_bus_.Publish(nethub::core::FtpStatusEvent{false, 0, "", "FTP Server stopped"});
@@ -222,9 +224,9 @@ void FtpServer::Stop() {
 std::vector<ActiveFtpSessionInfo> FtpServer::ActiveSessions() const {
     std::scoped_lock lock(sessions_mutex_);
     std::vector<ActiveFtpSessionInfo> out;
-    for (const auto& wp : sessions_) {
-        if (auto sp = wp.lock()) {
-            out.push_back(sp->Snapshot());
+    for (const auto& session : sessions_) {
+        if (!session->Done()) {
+            out.push_back(session->Snapshot());
         }
     }
     return out;
@@ -238,11 +240,16 @@ void FtpServer::DoAccept() {
         if (!ec && running_) {
             const uint64_t sid = next_session_id_.fetch_add(1);
             auto session = std::make_shared<FtpSession>(sid, std::move(socket), *this, config_);
+            std::vector<std::shared_ptr<FtpSession>> finished;
             {
                 std::scoped_lock lock(sessions_mutex_);
-                sessions_.push_back(session);
+                ReapSessionsLocked(finished);
+                if (sessions_.size() < kMaxSessions) {
+                    sessions_.push_back(session);
+                    session->Start();
+                }  // else: dropping the last reference closes the connection
             }
-            session->Start();
+            for (auto& s : finished) s->Join();
         }
         if (running_) {
             DoAccept();
@@ -250,15 +257,12 @@ void FtpServer::DoAccept() {
     });
 }
 
-void FtpServer::RemoveSession(uint64_t session_id) {
-    std::scoped_lock lock(sessions_mutex_);
-    sessions_.erase(
-        std::remove_if(sessions_.begin(), sessions_.end(),
-                       [session_id](const std::weak_ptr<FtpSession>& wp) {
-                           auto sp = wp.lock();
-                           return !sp || sp->Snapshot().session_id == session_id;
-                       }),
-        sessions_.end());
+void FtpServer::ReapSessionsLocked(std::vector<std::shared_ptr<FtpSession>>& finished) {
+    std::erase_if(sessions_, [&](const std::shared_ptr<FtpSession>& s) {
+        if (!s->Done()) return false;
+        finished.push_back(s);
+        return true;
+    });
 }
 
 }  // namespace nethub::ftp

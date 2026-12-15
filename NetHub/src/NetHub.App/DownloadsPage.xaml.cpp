@@ -167,7 +167,7 @@ void DownloadsPage::AddButton_Click(Windows::Foundation::IInspectable const&, Ro
     if (url.empty()) return;
     const double raw_segs = SegmentsInput().Value();
     const uint32_t segs = std::isnan(raw_segs) ? 8U : static_cast<uint32_t>(std::max(1.0, raw_segs));
-    vm_->AddDownload(url, "", segs, true);
+    vm_->AddDownload(url, to_string(DestInput().Text()), segs, true);
     UrlInput().Text(L"");
     RefreshList();
 }

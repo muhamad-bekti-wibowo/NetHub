@@ -5,6 +5,7 @@
 #endif
 
 #include "App.xaml.h"
+#include "QrView.hpp"
 #include "nethub/hotspot/QrBuilder.hpp"
 
 using namespace winrt;
@@ -35,18 +36,23 @@ HotspotPage::HotspotPage() {
 
 void HotspotPage::RefreshUi() {
     const auto st = vm_->Status();
-    ToggleHotspotButton().Content(box_value(st.active ? L"Matikan Hotspot" : L"Nyalakan Hotspot"));
+    const bool busy = vm_->IsBusy();
+    ToggleHotspotButton().IsEnabled(!busy);
+    ToggleHotspotButton().Content(box_value(
+        busy ? L"Memproses..." : st.active ? L"Matikan Hotspot" : L"Nyalakan Hotspot"));
     if (st.active) {
         HotspotStatusText().Text(to_hstring(
             "Aktif | SSID: " + st.ssid + " | IP: " + st.ip_address));
         const std::string payload = nethub::hotspot::QrBuilder::FormatWifiPayload(
             App::Controller().Settings().Get().hotspot_ssid,
             App::Controller().Settings().Get().hotspot_password);
-        WifiPayloadText().Text(to_hstring("QR WiFi Payload: " + payload));
+        WifiPayloadText().Text(L"Pindai QR ini untuk tersambung:");
+        nethub::app::DrawQr(WifiQrCanvas(), payload);
     } else {
         HotspotStatusText().Text(to_hstring(
             st.error_message.empty() ? "Status: Mati" : ("Error: " + st.error_message)));
         WifiPayloadText().Text(L"");
+        nethub::app::DrawQr(WifiQrCanvas(), "");
     }
 
     ClientsList().Items().Clear();

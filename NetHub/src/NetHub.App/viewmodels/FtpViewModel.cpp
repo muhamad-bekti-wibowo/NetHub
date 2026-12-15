@@ -39,8 +39,7 @@ uint16_t FtpViewModel::Port() const {
 }
 
 std::string FtpViewModel::FtpUrl() const {
-    const auto hs = controller_.Hotspot().Status();
-    const std::string ip = (hs.active && !hs.ip_address.empty()) ? hs.ip_address : "127.0.0.1";
+    const std::string ip = controller_.LanIp();
     return nethub::hotspot::QrBuilder::FormatFtpPayload(ip, Port());
 }
 
