@@ -4,7 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <Grid RowSpacing="12">
+    <Grid RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -12,34 +12,59 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBox x:Name="UrlInput" Width="360" PlaceholderText="Masukkan URL download (https://...)" />
-            <NumberBox x:Name="SegmentsInput" Value="8" Minimum="1" Maximum="16" SpinButtonPlacementMode="Compact" Width="100" />
-            <Button Content="Tambah Download" Style="{StaticResource AccentButtonStyle}" Click="AddButton_Click" />
-            <ComboBox x:Name="CategoryCombo" SelectedIndex="0" SelectionChanged="CategoryCombo_SelectionChanged">
-                <ComboBoxItem Content="All" />
-                <ComboBoxItem Content="Video" />
-                <ComboBoxItem Content="Music" />
-                <ComboBoxItem Content="Programs" />
-                <ComboBoxItem Content="Documents" />
-                <ComboBoxItem Content="Compressed" />
-                <ComboBoxItem Content="Other" />
-            </ComboBox>
+        <StackPanel Spacing="6">
+            <Border Background="{StaticResource MbOrangeSoftBrush}" CornerRadius="6" Padding="10,3" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Ellipse Width="6" Height="6" Fill="{StaticResource MbOrangeBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="Download Manager" FontSize="12" FontWeight="Bold" Foreground="{StaticResource MbOrangeBrush}" />
+                </StackPanel>
+            </Border>
+            <TextBlock Style="{StaticResource MbTitle}">
+                <Run Text="Unduh cepat. " /><Run Text="Multi-segmen." Foreground="{StaticResource MbOrangeBrush}" />
+            </TextBlock>
         </StackPanel>
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
-            <Button Content="Pause" Click="PauseButton_Click" />
-            <Button Content="Resume" Click="ResumeButton_Click" />
-            <Button Content="Hapus" Click="RemoveButton_Click" />
-            <Button Content="Buka Folder" Click="OpenFolderButton_Click" />
-        </StackPanel>
+        <Border Grid.Row="1" Style="{StaticResource MbCard}">
+            <StackPanel Spacing="12">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MinWidth="240" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="UrlInput" PlaceholderText="Masukkan URL download (https://...)" />
+                    <NumberBox x:Name="SegmentsInput" Grid.Column="1" Value="8" Minimum="1" Maximum="16" SpinButtonPlacementMode="Compact" Width="100" />
+                    <Button Grid.Column="2" Content="Tambah Download" CornerRadius="10" Padding="18,6" FontWeight="Bold" Style="{StaticResource AccentButtonStyle}" Click="AddButton_Click" />
+                    <TextBox x:Name="DestInput" Grid.Column="3" PlaceholderText="Folder tujuan (opsional)" />
+                    <ComboBox x:Name="CategoryCombo" Grid.Column="4" SelectedIndex="0" SelectionChanged="CategoryCombo_SelectionChanged">
+                        <ComboBoxItem Content="All" />
+                        <ComboBoxItem Content="Video" />
+                        <ComboBoxItem Content="Music" />
+                        <ComboBoxItem Content="Programs" />
+                        <ComboBoxItem Content="Documents" />
+                        <ComboBoxItem Content="Compressed" />
+                        <ComboBoxItem Content="Other" />
+                    </ComboBox>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Pause" CornerRadius="10" Padding="16,5" Click="PauseButton_Click" />
+                    <Button Content="Resume" CornerRadius="10" Padding="16,5" Click="ResumeButton_Click" />
+                    <Button Content="Hapus" CornerRadius="10" Padding="16,5" Click="RemoveButton_Click" />
+                    <Button Content="Buka Folder" CornerRadius="10" Padding="16,5" Click="OpenFolderButton_Click" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <ListView x:Name="DownloadsList" Grid.Row="2" SelectionChanged="DownloadsList_SelectionChanged" />
+        <Border Grid.Row="2" Style="{StaticResource MbCard}" Padding="8">
+            <ListView x:Name="DownloadsList" SelectionChanged="DownloadsList_SelectionChanged" />
+        </Border>
 
-        <Border Grid.Row="3" Padding="12" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <Border Grid.Row="3" Style="{StaticResource MbCard}" Padding="16">
             <StackPanel Spacing="4">
-                <TextBlock Text="Detail Segmen" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock x:Name="SegmentDetailsText" Text="Pilih item download untuk melihat rincian segmen." TextWrapping="Wrap" />
+                <TextBlock Text="Detail Segmen" Style="{StaticResource MbSection}" />
+                <TextBlock x:Name="SegmentDetailsText" Style="{StaticResource MbMono}" Text="Pilih item download untuk melihat rincian segmen." TextWrapping="Wrap" />
             </StackPanel>
         </Border>
     </Grid>

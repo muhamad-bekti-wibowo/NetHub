@@ -5,15 +5,26 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <ScrollViewer>
-        <StackPanel Spacing="12">
+        <StackPanel Spacing="16" Padding="0,0,12,16">
+            <StackPanel Spacing="6">
+                <Border Background="{StaticResource MbOrangeSoftBrush}" CornerRadius="6" Padding="10,3" HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Ellipse Width="6" Height="6" Fill="{StaticResource MbOrangeBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="FTP Server" FontSize="12" FontWeight="Bold" Foreground="{StaticResource MbOrangeBrush}" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource MbTitle}"><Run Text="Berbagi file lokal. " /><Run Text="Satu klik." Foreground="{StaticResource MbOrangeBrush}" /></TextBlock>
+            </StackPanel>
+
             <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button x:Name="ToggleServerButton" Content="Mulai FTP Server" Style="{StaticResource AccentButtonStyle}" Click="ToggleServerButton_Click" />
+                <Button x:Name="ToggleServerButton" Content="Mulai FTP Server" CornerRadius="10" Padding="18,6" FontWeight="Bold" Style="{StaticResource AccentButtonStyle}" Click="ToggleServerButton_Click" />
                 <TextBlock x:Name="ServerStatusText" VerticalAlignment="Center" Text="Status: Berhenti" />
             </StackPanel>
 
             <TextBlock x:Name="FtpUrlText" IsTextSelectionEnabled="True" Text="URL: ftp://127.0.0.1:2121" />
+            <Canvas x:Name="FtpQrCanvas" Background="White" HorizontalAlignment="Left" Visibility="Collapsed" />
 
-            <TextBlock Text="Kelola Akun FTP" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock Text="Kelola Akun FTP" Style="{StaticResource MbSection}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <TextBox x:Name="UserNameInput" Width="140" PlaceholderText="Username" />
                 <PasswordBox x:Name="UserPassInput" Width="140" PlaceholderText="Password" />
@@ -23,13 +34,15 @@
                 <CheckBox x:Name="DeleteCheck" Content="Hapus" />
                 <Button Content="Simpan User" Click="SaveUserButton_Click" />
             </StackPanel>
-            <ListView x:Name="UsersList" MaxHeight="160" />
+            <TextBlock x:Name="UsersHintText" />
+            <Border Style="{StaticResource MbCard}" Padding="8"><ListView x:Name="UsersList" MaxHeight="160" /></Border>
+            <Button Content="Hapus User Terpilih" Click="DeleteUserButton_Click" />
 
-            <TextBlock Text="Sesi Aktif" Style="{StaticResource SubtitleTextBlockStyle}" />
-            <ListView x:Name="SessionsList" MaxHeight="120" />
+            <TextBlock Text="Sesi Aktif" Style="{StaticResource MbSection}" />
+            <Border Style="{StaticResource MbCard}" Padding="8"><ListView x:Name="SessionsList" MaxHeight="120" /></Border>
 
-            <TextBlock Text="Log Transfer" Style="{StaticResource SubtitleTextBlockStyle}" />
-            <ListView x:Name="TransferLogList" MaxHeight="180" />
+            <TextBlock Text="Log Transfer" Style="{StaticResource MbSection}" />
+            <Border Style="{StaticResource MbCard}" Padding="8"><ListView x:Name="TransferLogList" MaxHeight="180" /></Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

@@ -53,12 +53,18 @@ void MainWindow::SetupTrayAndBackdrop() {
     window_native->get_WindowHandle(&hwnd_);
     if (!hwnd_) return;
 
+    if (HICON icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1))) {
+        SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
+        SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
+    }
+
     SetWindowSubclass(hwnd_, &MainWindow::SubclassProc, 1, reinterpret_cast<DWORD_PTR>(this));
 
     nethub::platform::TrayIcon::Callbacks cbs;
     cbs.on_open = [this]() {
         DispatcherQueue().TryEnqueue([this]() {
             if (hwnd_) {
+                Activate();
                 ShowWindow(hwnd_, SW_RESTORE);
                 SetForegroundWindow(hwnd_);
             }
@@ -68,12 +74,9 @@ void MainWindow::SetupTrayAndBackdrop() {
         App::Controller().Downloads().PauseAll();
     };
     cbs.on_toggle_hotspot = []() {
-        if (App::Controller().Hotspot().Status().active) {
-            App::Controller().StopHotspot();
-        } else {
-            App::Controller().StartHotspotAndSyncFtp();
-        }
+        App::Controller().ToggleHotspotAsync();
     };
+    App::Controller().SetOnShowRequested(cbs.on_open);
     cbs.on_exit = [this]() {
         exiting_ = true;
         App::Controller().Shutdown();
