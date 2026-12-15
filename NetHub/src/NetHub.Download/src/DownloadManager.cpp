@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
@@ -1097,8 +1098,15 @@ void DownloadManager::WorkerLoop() {
                 const double tick_sec =
                     std::chrono::duration<double>(now - task->last_tick).count();
                 if (tick_sec >= 0.5) {
-                    task->current_speed_bps =
+                    // Haluskan (EWMA, konstanta waktu ~3 dtk) supaya angka stabil seperti IDM.
+                    const double instant =
                         static_cast<double>(task->bytes_since_last_tick) / tick_sec;
+                    if (task->current_speed_bps <= 0.0 || instant <= 0.0) {
+                        task->current_speed_bps = instant;
+                    } else {
+                        const double alpha = 1.0 - std::exp(-tick_sec / 3.0);
+                        task->current_speed_bps += alpha * (instant - task->current_speed_bps);
+                    }
                     task->bytes_since_last_tick = 0;
                     task->last_tick = now;
                     event_bus_.Publish(nethub::core::DownloadProgressEvent{
