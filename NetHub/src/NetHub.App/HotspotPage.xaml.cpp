@@ -1,0 +1,73 @@
+#include "pch.h"
+#include "HotspotPage.xaml.h"
+#if __has_include("HotspotPage.g.cpp")
+#include "HotspotPage.g.cpp"
+#endif
+
+#include "App.xaml.h"
+#include "nethub/hotspot/QrBuilder.hpp"
+
+using namespace winrt;
+using namespace Microsoft::UI::Xaml;
+
+namespace winrt::NetHubApp::implementation {
+
+HotspotPage::HotspotPage() {
+    InitializeComponent();
+    vm_ = std::make_unique<nethub::app::vm::HotspotViewModel>(App::Controller());
+    vm_->SetOnUpdated([weak = get_weak()]() {
+        if (auto self = weak.get()) {
+            self->DispatcherQueue().TryEnqueue([weak]() {
+                if (auto s = weak.get()) s->RefreshUi();
+            });
+        }
+    });
+
+    const auto cfg = App::Controller().Settings().Get();
+    ModeCombo().SelectedIndex(static_cast<int32_t>(cfg.hotspot_mode));
+    SsidInput().Text(to_hstring(cfg.hotspot_ssid));
+    PasswordInput().Password(to_hstring(cfg.hotspot_password));
+
+    const auto caps = vm_->Capabilities();
+    CapabilityInfoBar().Message(to_hstring(caps.diagnostic_message));
+    RefreshUi();
+}
+
+void HotspotPage::RefreshUi() {
+    const auto st = vm_->Status();
+    ToggleHotspotButton().Content(box_value(st.active ? L"Matikan Hotspot" : L"Nyalakan Hotspot"));
+    if (st.active) {
+        HotspotStatusText().Text(to_hstring(
+            "Aktif | SSID: " + st.ssid + " | IP: " + st.ip_address));
+        const std::string payload = nethub::hotspot::QrBuilder::FormatWifiPayload(
+            App::Controller().Settings().Get().hotspot_ssid,
+            App::Controller().Settings().Get().hotspot_password);
+        WifiPayloadText().Text(to_hstring("QR WiFi Payload: " + payload));
+    } else {
+        HotspotStatusText().Text(to_hstring(
+            st.error_message.empty() ? "Status: Mati" : ("Error: " + st.error_message)));
+        WifiPayloadText().Text(L"");
+    }
+
+    ClientsList().Items().Clear();
+    for (const auto& c : st.clients) {
+        const std::string line =
+            c.ip_address + "  |  " + c.mac_address +
+            (c.hostname.empty() ? "" : ("  (" + c.hostname + ")"));
+        ClientsList().Items().Append(box_value(to_hstring(line)));
+    }
+}
+
+void HotspotPage::ToggleHotspotButton_Click(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    const auto mode = static_cast<nethub::core::HotspotPreference>(
+        std::max<int32_t>(0, ModeCombo().SelectedIndex()));
+    vm_->UpdateConfig(mode, to_string(SsidInput().Text()), to_string(PasswordInput().Password()));
+    vm_->ToggleHotspot();
+    RefreshUi();
+}
+
+void HotspotPage::RefreshButton_Click(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    RefreshUi();
+}
+
+}  // namespace winrt::NetHubApp::implementation

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="NetHubApp.HotspotPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer>
+        <StackPanel Spacing="12">
+            <InfoBar x:Name="CapabilityInfoBar" IsOpen="True" IsClosable="False" Title="Kemampuan Driver Wi-Fi" />
+
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <ComboBox x:Name="ModeCombo" Header="Mode Hotspot" SelectedIndex="0">
+                    <ComboBoxItem Content="Otomatis (Online -> Offline)" />
+                    <ComboBoxItem Content="Online (Mobile Hotspot)" />
+                    <ComboBoxItem Content="Offline (Wi-Fi Direct AP)" />
+                </ComboBox>
+                <TextBox x:Name="SsidInput" Header="SSID" Width="200" />
+                <PasswordBox x:Name="PasswordInput" Header="Password (min 8)" Width="200" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button x:Name="ToggleHotspotButton" Content="Nyalakan Hotspot" Style="{StaticResource AccentButtonStyle}" Click="ToggleHotspotButton_Click" />
+                <Button Content="Refresh Status" Click="RefreshButton_Click" />
+            </StackPanel>
+
+            <TextBlock x:Name="HotspotStatusText" Text="Status: Mati" />
+            <TextBlock x:Name="WifiPayloadText" IsTextSelectionEnabled="True" />
+
+            <TextBlock Text="Perangkat Terhubung" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <ListView x:Name="ClientsList" MaxHeight="200" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

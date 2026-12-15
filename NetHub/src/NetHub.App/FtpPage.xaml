@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="NetHubApp.FtpPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer>
+        <StackPanel Spacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button x:Name="ToggleServerButton" Content="Mulai FTP Server" Style="{StaticResource AccentButtonStyle}" Click="ToggleServerButton_Click" />
+                <TextBlock x:Name="ServerStatusText" VerticalAlignment="Center" Text="Status: Berhenti" />
+            </StackPanel>
+
+            <TextBlock x:Name="FtpUrlText" IsTextSelectionEnabled="True" Text="URL: ftp://127.0.0.1:2121" />
+
+            <TextBlock Text="Kelola Akun FTP" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBox x:Name="UserNameInput" Width="140" PlaceholderText="Username" />
+                <PasswordBox x:Name="UserPassInput" Width="140" PlaceholderText="Password" />
+                <TextBox x:Name="UserRootInput" Width="220" PlaceholderText="Root folder" />
+                <CheckBox x:Name="ReadCheck" Content="Baca" IsChecked="True" />
+                <CheckBox x:Name="WriteCheck" Content="Tulis" IsChecked="True" />
+                <CheckBox x:Name="DeleteCheck" Content="Hapus" />
+                <Button Content="Simpan User" Click="SaveUserButton_Click" />
+            </StackPanel>
+            <ListView x:Name="UsersList" MaxHeight="160" />
+
+            <TextBlock Text="Sesi Aktif" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <ListView x:Name="SessionsList" MaxHeight="120" />
+
+            <TextBlock Text="Log Transfer" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <ListView x:Name="TransferLogList" MaxHeight="180" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

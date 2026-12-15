@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="NetHubApp.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="NetHub">
+
+    <NavigationView
+        x:Name="NavView"
+        PaneDisplayMode="Left"
+        IsBackButtonVisible="Collapsed"
+        IsSettingsVisible="True"
+        SelectionChanged="NavView_SelectionChanged">
+        <NavigationView.MenuItems>
+            <NavigationViewItem Content="Downloads" Tag="downloads" Icon="Download" />
+            <NavigationViewItem Content="FTP Server" Tag="ftp">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE72D;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="Hotspot WiFi" Tag="hotspot">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE701;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="Tentang" Tag="about" Icon="Help" />
+        </NavigationView.MenuItems>
+
+        <Frame x:Name="ContentFrame" Padding="20" />
+    </NavigationView>
+</Window>

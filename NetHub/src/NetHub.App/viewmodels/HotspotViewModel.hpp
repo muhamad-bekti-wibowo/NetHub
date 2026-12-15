@@ -1,0 +1,32 @@
+#pragma once
+
+#include "AppController.hpp"
+
+#include <functional>
+#include <string>
+
+namespace nethub::app::vm {
+
+class HotspotViewModel {
+public:
+    explicit HotspotViewModel(AppController& controller);
+    ~HotspotViewModel();
+
+    void SetOnUpdated(std::function<void()> callback);
+
+    bool ToggleHotspot();
+    void UpdateConfig(nethub::core::HotspotPreference mode,
+                      const std::string& ssid,
+                      const std::string& password);
+
+    [[nodiscard]] nethub::hotspot::HotspotCapabilities Capabilities() const;
+    [[nodiscard]] nethub::hotspot::HotspotStatus Status() const;
+    [[nodiscard]] std::string WifiQrSvg() const;
+
+private:
+    AppController& controller_;
+    uint64_t sub_id_{0};
+    std::function<void()> on_updated_;
+};
+
+}  // namespace nethub::app::vm

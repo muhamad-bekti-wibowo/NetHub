@@ -1,0 +1,76 @@
+# Visual Studio & MSBuild
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+ARM64/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+Generated Files/
+packages/
+
+# C++ / MSVC artifacts
+*.aps
+*.idb
+*.ilk
+*.ipdb
+*.iobj
+*.lastbuildstate
+*.lib
+*.obj
+*.pch
+*.pdb
+*.pgc
+*.pgd
+*.rsp
+*.sbr
+*.tlog
+*.tlh
+*.tli
+*.tmp
+*.tmp_proj
+*.exp
+*.dll
+*.exe
+*.msix
+*.appx
+
+# vcpkg
+vcpkg_installed/
+.vcpkg/
+
+# .NET
+project.assets.json
+project.nuget.cache
+*.nuget.dgspec.json
+*.nuget.g.props
+*.nuget.g.targets
+
+# Node.js
+node_modules/
+
+# NetHub runtime / tests
+*.db
+*.part
+build/
+out/
+
+# Rahasia
+.env
+.env.*
+!.env.example
+mikrotik-pppoe-notifikasi-telegram/wifi-uplink.rsc
+
+# Hanya NetHub yang disimpan
+/*
+!/.gitignore
+!/NetHub/

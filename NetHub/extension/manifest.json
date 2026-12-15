@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "NetHub Download Manager Integration",
+  "version": "1.0.0",
+  "description": "Menangkap download dari Chrome dan Edge untuk diteruskan ke NetHub Multi-Segment Download Manager.",
+  "permissions": [
+    "downloads",
+    "cookies",
+    "storage",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "NetHub Integration"
+  }
+}

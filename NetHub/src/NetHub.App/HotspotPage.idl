@@ -1,0 +1,8 @@
+namespace NetHubApp
+{
+    [default_interface]
+    runtimeclass HotspotPage : Microsoft.UI.Xaml.Controls.Page
+    {
+        HotspotPage();
+    }
+}

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>NetHub Integration</title>
+  <style>
+    body {
+      font-family: "Segoe UI", sans-serif;
+      width: 260px;
+      margin: 0;
+      padding: 14px;
+      background: #141820;
+      color: #eef2f7;
+    }
+    h1 {
+      font-size: 15px;
+      margin: 0 0 6px 0;
+    }
+    p {
+      font-size: 12px;
+      color: #a9b4c4;
+      margin: 0 0 12px 0;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      background: #1d2330;
+      border-radius: 8px;
+    }
+    .status {
+      margin-top: 10px;
+      font-size: 11px;
+      color: #82cfff;
+    }
+  </style>
+</head>
+<body>
+  <h1>NetHub</h1>
+  <p>Tangkap download browser dan teruskan ke aplikasi NetHub.</p>
+  <label class="row">
+    <span>Aktifkan integrasi</span>
+    <input type="checkbox" id="toggleEnabled" />
+  </label>
+  <div class="status" id="statusText">Memeriksa koneksi...</div>
+  <script src="popup.js"></script>
+</body>
+</html>

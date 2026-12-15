@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="NetHubApp.AboutPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <StackPanel Spacing="10" MaxWidth="520" HorizontalAlignment="Left">
+        <TextBlock x:Name="AppNameText" Style="{StaticResource TitleTextBlockStyle}" />
+        <TextBlock x:Name="VersionText" Style="{StaticResource SubtitleTextBlockStyle}" />
+        <TextBlock x:Name="DescriptionText" TextWrapping="Wrap" />
+        <TextBlock x:Name="CreditText" Style="{StaticResource BodyStrongTextBlockStyle}" />
+        <HyperlinkButton x:Name="WebsiteLink" Content="mbektiw.my.id" NavigateUri="https://mbektiw.my.id" />
+    </StackPanel>
+</Page>
