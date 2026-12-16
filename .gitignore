@@ -74,3 +74,4 @@ mikrotik-pppoe-notifikasi-telegram/wifi-uplink.rsc
 /*
 !/.gitignore
 !/NetHub/
+!/.github/

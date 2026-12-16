@@ -2,6 +2,7 @@
 
 #include "AppController.hpp"
 
+#include <array>
 #include <functional>
 #include <string>
 
@@ -17,8 +18,7 @@ public:
     void ToggleHotspot();  // runs in the background
     [[nodiscard]] bool IsBusy() const { return controller_.IsHotspotBusy(); }
     void UpdateConfig(nethub::core::HotspotPreference mode,
-                      const std::string& ssid,
-                      const std::string& password,
+                      const std::array<nethub::core::HotspotProfile, 4>& profiles,
                       int band);
 
     [[nodiscard]] nethub::hotspot::HotspotCapabilities Capabilities() const;

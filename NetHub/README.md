@@ -2,6 +2,8 @@
 
 Aplikasi desktop Windows C++20 / C++/WinRT buatan **Muhamad Bekti Wibowo** (`mbektiw.my.id`).
 
+**[⬇ Download installer](https://github.com/muhamad-bekti-wibowo/NetHub/releases/latest)** untuk Windows 10/11 64-bit. Bagian di bawah ini untuk yang ingin membangun dari kode sumber.
+
 ## Struktur Folder
 - `src/NetHub.Core` — Settings JSON, SQLite3 wrapper + migrasi, EventBus, Logger harian, Paths, AppInfo
 - `src/NetHub.Download` — Multi-segment HTTP/HTTPS engine (`libcurl` + Schannel), segmentasi dinamis, `OVERLAPPED` FileWriter `.part`, token-bucket rate limiter, SQLite resume store, kategorisasi file

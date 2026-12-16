@@ -26,8 +26,7 @@ HotspotPage::HotspotPage() {
 
     const auto cfg = App::Controller().Settings().Get();
     ModeCombo().SelectedIndex(static_cast<int32_t>(cfg.hotspot_mode));
-    SsidInput().Text(to_hstring(cfg.hotspot_ssid));
-    PasswordInput().Password(to_hstring(cfg.hotspot_password));
+    profiles_ = cfg.hotspot_profiles;
     BandCombo().SelectedIndex(cfg.hotspot_band);
 
     const auto caps = vm_->Capabilities();
@@ -44,9 +43,15 @@ HotspotPage::HotspotPage() {
             if (ok) bands += std::string(bands.empty() ? "" : ", ") + names[i];
         }
         info += std::string("\nBand hotspot didukung: ") + (bands.empty() ? "Otomatis saja" : bands);
+        if (!(mask & (1u << 3))) {
+            info += "\nCatatan: Wi-Fi 6 (802.11ax) bekerja di 2.4 dan 5 GHz. Band 6 GHz hanya ada di adapter Wi-Fi 6E/7.";
+        }
         if (!(mask & (1u << cfg.hotspot_band)) && cfg.hotspot_band != 0) BandCombo().SelectedIndex(0);
     }
     CapabilityInfoBar().Message(to_hstring(info));
+    last_band_ = std::max<int32_t>(0, BandCombo().SelectedIndex());
+    LoadProfileIntoInputs(last_band_);
+    ready_ = true;
     RefreshUi();
 }
 
@@ -80,11 +85,33 @@ void HotspotPage::RefreshUi() {
     }
 }
 
+void HotspotPage::LoadProfileIntoInputs(int band) {
+    const auto& p = profiles_[static_cast<size_t>(band)];
+    SsidInput().Text(to_hstring(p.ssid));
+    PasswordInput().Password(to_hstring(p.password));
+}
+
+void HotspotPage::StoreInputsIntoProfile(int band) {
+    profiles_[static_cast<size_t>(band)] = {to_string(SsidInput().Text()),
+                                            to_string(PasswordInput().Password())};
+}
+
+void HotspotPage::BandCombo_SelectionChanged(Windows::Foundation::IInspectable const&,
+                                             Controls::SelectionChangedEventArgs const&) {
+    const int band = BandCombo().SelectedIndex();
+    if (!ready_ || band < 0 || band > 3 || band == last_band_) return;
+    StoreInputsIntoProfile(last_band_);   // simpan ketikan band sebelumnya
+    last_band_ = band;
+    LoadProfileIntoInputs(band);
+}
+
 void HotspotPage::ToggleHotspotButton_Click(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     const auto mode = static_cast<nethub::core::HotspotPreference>(
         std::max<int32_t>(0, ModeCombo().SelectedIndex()));
-    vm_->UpdateConfig(mode, to_string(SsidInput().Text()), to_string(PasswordInput().Password()),
-                      std::max<int32_t>(0, BandCombo().SelectedIndex()));
+    const int band = std::max<int32_t>(0, BandCombo().SelectedIndex());
+    StoreInputsIntoProfile(band);
+    last_band_ = band;
+    vm_->UpdateConfig(mode, profiles_, band);
     vm_->ToggleHotspot();
     RefreshUi();
 }

@@ -25,14 +25,19 @@
             <Canvas x:Name="FtpQrCanvas" Background="White" HorizontalAlignment="Left" Visibility="Collapsed" />
 
             <TextBlock Text="Kelola Akun FTP" Style="{StaticResource MbSection}" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBox x:Name="UserNameInput" Width="140" PlaceholderText="Username" />
-                <PasswordBox x:Name="UserPassInput" Width="140" PlaceholderText="Password" />
-                <TextBox x:Name="UserRootInput" Width="220" PlaceholderText="Root folder" />
-                <CheckBox x:Name="ReadCheck" Content="Baca" IsChecked="True" />
-                <CheckBox x:Name="WriteCheck" Content="Tulis" IsChecked="True" />
-                <CheckBox x:Name="DeleteCheck" Content="Hapus" />
-                <Button Content="Simpan User" Click="SaveUserButton_Click" />
+            <!-- Dua baris supaya tombol Simpan User tidak terpotong di jendela sempit -->
+            <StackPanel Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBox x:Name="UserNameInput" Width="150" PlaceholderText="Username" />
+                    <PasswordBox x:Name="UserPassInput" Width="150" PlaceholderText="Password" />
+                    <TextBox x:Name="UserRootInput" Width="300" PlaceholderText="Root folder" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <CheckBox x:Name="ReadCheck" Content="Baca" IsChecked="True" MinWidth="70" />
+                    <CheckBox x:Name="WriteCheck" Content="Tulis" IsChecked="True" MinWidth="70" />
+                    <CheckBox x:Name="DeleteCheck" Content="Hapus" MinWidth="70" />
+                    <Button Content="Simpan User" Style="{StaticResource AccentButtonStyle}" Click="SaveUserButton_Click" />
+                </StackPanel>
             </StackPanel>
             <TextBlock x:Name="UsersHintText" />
             <Border Style="{StaticResource MbCard}" Padding="8"><ListView x:Name="UsersList" MaxHeight="160" /></Border>

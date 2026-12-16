@@ -56,6 +56,31 @@ TEST(CoreSettingsTest, SaveLoadAndNotify) {
     store.RemoveListener(id);
 }
 
+TEST(CoreSettingsTest, HotspotProfilesPerBandAndMigration) {
+    const auto root = MakeTempDir("settings_band");
+    {
+        std::ofstream old(root / "settings.json");  // format lama: satu SSID untuk semua band
+        old << R"({"hotspot_ssid":"Lama","hotspot_password":"passlama123","hotspot_band":2})";
+    }
+    nethub::core::SettingsStore migrated(root / "settings.json");
+    ASSERT_TRUE(migrated.Load());
+    EXPECT_EQ(migrated.Get().hotspot_profiles[2].ssid, "Lama");
+    EXPECT_EQ(migrated.Get().hotspot_profiles[0].ssid, "Lama");
+    EXPECT_EQ(migrated.Get().hotspot_profiles[1].ssid, "NetHub-2.4G");
+
+    migrated.Update([](nethub::core::AppSettings& s) {
+        s.hotspot_profiles[1] = {"Rumah24", "password24"};
+        s.hotspot_profiles[2] = {"Rumah5", "password5g"};
+        s.hotspot_band = 1;
+    });
+    nethub::core::SettingsStore reloaded(root / "settings.json");
+    ASSERT_TRUE(reloaded.Load());
+    EXPECT_EQ(reloaded.Get().hotspot_profiles[1].ssid, "Rumah24");
+    EXPECT_EQ(reloaded.Get().hotspot_profiles[2].password, "password5g");
+    EXPECT_EQ(reloaded.Get().hotspot_ssid, "Rumah24");   // aktif = profil band terpilih
+    EXPECT_EQ(reloaded.Get().hotspot_password, "password24");
+}
+
 TEST(CoreDatabaseTest, MigrateAndTransactionRollback) {
     const auto root = MakeTempDir("db");
     nethub::core::Database db(root / "test.db");

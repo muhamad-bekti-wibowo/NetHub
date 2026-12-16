@@ -26,14 +26,15 @@ void HotspotViewModel::ToggleHotspot() {
 }
 
 void HotspotViewModel::UpdateConfig(nethub::core::HotspotPreference mode,
-                                    const std::string& ssid,
-                                    const std::string& password,
+                                    const std::array<nethub::core::HotspotProfile, 4>& profiles,
                                     int band) {
+    band = (band >= 0 && band <= 3) ? band : 0;
     controller_.Settings().Update([&](nethub::core::AppSettings& s) {
         s.hotspot_mode = mode;
-        s.hotspot_ssid = ssid;
-        s.hotspot_password = password;
-        s.hotspot_band = (band >= 0 && band <= 3) ? band : 0;
+        s.hotspot_profiles = profiles;
+        s.hotspot_band = band;
+        s.hotspot_ssid = profiles[static_cast<size_t>(band)].ssid;
+        s.hotspot_password = profiles[static_cast<size_t>(band)].password;
     });
 }
 

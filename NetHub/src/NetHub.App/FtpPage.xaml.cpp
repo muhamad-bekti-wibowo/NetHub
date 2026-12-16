@@ -81,17 +81,37 @@ void FtpPage::DeleteUserButton_Click(Windows::Foundation::IInspectable const&, R
 }
 
 void FtpPage::SaveUserButton_Click(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    const std::string user = to_string(UserNameInput().Text());
-    const std::string pass = to_string(UserPassInput().Password());
-    const std::string root = to_string(UserRootInput().Text());
-    if (user.empty() || root.empty()) return;
-    vm_->AddOrUpdateUser(
-        user, pass, root,
-        unbox_value_or<bool>(ReadCheck().IsChecked(), true),
-        unbox_value_or<bool>(WriteCheck().IsChecked(), false),
-        unbox_value_or<bool>(DeleteCheck().IsChecked(), false));
-    UserPassInput().Password(L"");
+    // Hasil penyimpanan selalu ditampilkan, supaya akun yang gagal tersimpan tidak terlihat "berhasil".
+    std::wstring message;
+    try {
+        const std::string user = to_string(UserNameInput().Text());
+        const std::string pass = to_string(UserPassInput().Password());
+        const std::string root = to_string(UserRootInput().Text());
+        if (user.empty() || root.empty()) {
+            message = L"Isi username dan root folder dulu.";
+        } else if (pass.empty() && !App::Controller().FtpUsers().GetUser(user).has_value()) {
+            message = L"Akun baru wajib diberi password.";
+        } else if (pass.size() < 4 && !pass.empty()) {
+            message = L"Password terlalu pendek (minimal 4 karakter).";
+        } else {
+            const bool ok = vm_->AddOrUpdateUser(
+                user, pass, root,
+                unbox_value_or<bool>(ReadCheck().IsChecked(), true),
+                unbox_value_or<bool>(WriteCheck().IsChecked(), false),
+                unbox_value_or<bool>(DeleteCheck().IsChecked(), false));
+            message = ok ? (L"Akun '" + to_hstring(user) + L"' tersimpan dan aktif.").c_str()
+                         : L"Gagal menyimpan akun (lihat log).";
+            if (ok) UserPassInput().Password(L"");
+        }
+    } catch (const hresult_error& e) {
+        App::Controller().Logger().Error("FTP", "Simpan akun gagal: " + to_string(e.message()));
+        message = L"Gagal menyimpan akun: " + std::wstring(e.message().c_str());
+    } catch (const std::exception& e) {
+        App::Controller().Logger().Error("FTP", std::string("Simpan akun gagal: ") + e.what());
+        message = L"Gagal menyimpan akun (lihat log).";
+    }
     RefreshUi();
+    UsersHintText().Text(message);
 }
 
 }  // namespace winrt::NetHubApp::implementation

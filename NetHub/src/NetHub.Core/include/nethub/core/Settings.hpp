@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -14,6 +15,11 @@ enum class HotspotPreference {
     Auto = 0,
     OnlineOnly = 1,
     OfflineOnly = 2,
+};
+
+struct HotspotProfile {
+    std::string ssid;
+    std::string password;
 };
 
 struct AppSettings {
@@ -34,6 +40,14 @@ struct AppSettings {
     std::string hotspot_ssid{"NetHub-Share"};
     std::string hotspot_password{"NetHub1234"};
     int hotspot_band{0};  // 0=Auto, 1=2.4 GHz, 2=5 GHz, 3=6 GHz (hanya Mobile Hotspot)
+    // SSID + password terpisah untuk tiap band (indeks sama dengan hotspot_band).
+    // hotspot_ssid/hotspot_password selalu berisi profil band yang sedang dipilih.
+    std::array<HotspotProfile, 4> hotspot_profiles{{
+        {"NetHub-Share", "NetHub1234"},
+        {"NetHub-2.4G", "NetHub1234"},
+        {"NetHub-5G", "NetHub1234"},
+        {"NetHub-6G", "NetHub1234"},
+    }};
 
     bool autostart{false};
     std::string theme{"System"};

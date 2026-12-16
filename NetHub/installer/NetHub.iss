@@ -20,6 +20,9 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.19041
 OutputDir=..\dist
 OutputBaseFilename=NetHub-Setup-{#MyAppVersion}
 Compression=lzma2/ultra64
@@ -40,11 +43,13 @@ Name: "autostart"; Description: "Jalankan NetHub saat Windows mulai"; GroupDescr
 
 [Files]
 ; Aplikasi utama + Windows App SDK self-contained output
-Source: "..\out\x64\Release\NetHub.App\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\out\x64\Release\NetHub.App\*"; DestDir: "{app}"; Excludes: "*.pdb,*.ilk,*.exp,*.lib,*.iobj,*.ipdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\out\x64\Release\NetHub.Elevated.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\out\x64\Release\NetHub.BrowserHost.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "com.mbektiw.nethub.chrome.json"; DestDir: "{app}\native-host"; Flags: ignoreversion
 Source: "com.mbektiw.nethub.edge.json"; DestDir: "{app}\native-host"; Flags: ignoreversion
+; Ekstensi browser, dipasang manual lewat "Load unpacked" selama belum ada di store
+Source: "..\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -66,6 +71,31 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 Filename: "{app}\NetHub.Elevated.exe"; Parameters: "firewall remove"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveFirewallRules"
 
 [Code]
+{ Path di manifest native host mengikuti folder instalasi yang dipilih pengguna. }
+procedure FixHostManifest(const FileName: string);
+var
+  Content: AnsiString;
+  Text, AppDir: string;
+begin
+  if LoadStringFromFile(FileName, Content) then
+  begin
+    Text := string(Content);
+    AppDir := ExpandConstant('{app}');
+    StringChangeEx(AppDir, '\', '\\', True);
+    StringChangeEx(Text, 'C:\\Program Files\\NetHub', AppDir, True);
+    SaveStringToFile(FileName, AnsiString(Text), False);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    FixHostManifest(ExpandConstant('{app}\native-host\com.mbektiw.nethub.chrome.json'));
+    FixHostManifest(ExpandConstant('{app}\native-host\com.mbektiw.nethub.edge.json'));
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: string;
@@ -75,7 +105,7 @@ begin
     DataDir := ExpandConstant('{localappdata}\NetHub');
     if DirExists(DataDir) then
     begin
-      if MsgBox('Hapus juga data pengguna NetHub (pengaturan, riwayat download, dan akun FTP) di ' + DataDir + '?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      if SuppressibleMsgBox('Hapus juga data pengguna NetHub (pengaturan, riwayat download, dan akun FTP) di ' + DataDir + '?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
       begin
         DelTree(DataDir, True, True, True);
       end;

@@ -68,10 +68,17 @@ bool FtpSession::HandleAuthCommand(const ParsedCommand& cmd, bool& should_close)
             user_ = std::move(*auth_user);
             vfs_ = std::make_unique<VirtualFs>(nethub::core::Utf8ToPath(user_.root_path));
             current_dir_ = "/";
+            server_.logger_.Info("FTP", "Login berhasil: '" + user_.username + "' dari " + client_ip_);
             SendLine("230 Login berhasil.");
             return true;
         }
 
+        {
+            // Alasan gagal dicatat di log supaya mudah dilacak (password tidak pernah dicatat).
+            const auto known = server_.users_.GetUser(user_name);
+            const char* why = !known ? "akun tidak ada" : (!known->enabled ? "akun nonaktif" : "password salah");
+            server_.logger_.Warn("FTP", "Login gagal untuk '" + user_name + "' dari " + client_ip_ + ": " + why);
+        }
         SendLine("530 Login gagal. Username atau password salah.");
         return true;
     }

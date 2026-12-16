@@ -41,6 +41,11 @@ nlohmann::json Serialize(const AppSettings& s) {
         {"hotspot_ssid", s.hotspot_ssid},
         {"hotspot_password", s.hotspot_password},
         {"hotspot_band", s.hotspot_band},
+        {"hotspot_profiles", [&] {
+             nlohmann::json arr = nlohmann::json::array();
+             for (const auto& p : s.hotspot_profiles) arr.push_back({{"ssid", p.ssid}, {"password", p.password}});
+             return arr;
+         }()},
         {"autostart", s.autostart},
         {"theme", s.theme},
         {"browser_integration", s.browser_integration},
@@ -97,6 +102,25 @@ void Deserialize(const nlohmann::json& j, AppSettings& s) {
     if (j.contains("hotspot_band") && j["hotspot_band"].is_number_integer()) {
         const int band = j["hotspot_band"].get<int>();
         s.hotspot_band = (band >= 0 && band <= 3) ? band : 0;
+    }
+    if (j.contains("hotspot_profiles") && j["hotspot_profiles"].is_array() &&
+        j["hotspot_profiles"].size() == s.hotspot_profiles.size()) {
+        for (size_t i = 0; i < s.hotspot_profiles.size(); ++i) {
+            const auto& p = j["hotspot_profiles"][i];
+            if (p.is_object() && p.value("ssid", std::string{}).size() > 0 && p.contains("password") &&
+                p["password"].is_string()) {
+                s.hotspot_profiles[i] = {p["ssid"].get<std::string>(), p["password"].get<std::string>()};
+            }
+        }
+    } else {
+        // File lama (satu SSID/password untuk semua): dipakai untuk Otomatis dan band yang sedang dipilih.
+        s.hotspot_profiles[0] = {s.hotspot_ssid, s.hotspot_password};
+        s.hotspot_profiles[static_cast<size_t>(s.hotspot_band)] = {s.hotspot_ssid, s.hotspot_password};
+    }
+    {
+        const auto& active = s.hotspot_profiles[static_cast<size_t>(s.hotspot_band)];
+        s.hotspot_ssid = active.ssid;
+        s.hotspot_password = active.password;
     }
     if (j.contains("autostart") && j["autostart"].is_boolean()) {
         s.autostart = j["autostart"].get<bool>();
