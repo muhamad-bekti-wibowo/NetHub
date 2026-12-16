@@ -40,6 +40,7 @@ nlohmann::json Serialize(const AppSettings& s) {
         {"hotspot_mode", ToInt(s.hotspot_mode)},
         {"hotspot_ssid", s.hotspot_ssid},
         {"hotspot_password", s.hotspot_password},
+        {"hotspot_band", s.hotspot_band},
         {"autostart", s.autostart},
         {"theme", s.theme},
         {"browser_integration", s.browser_integration},
@@ -92,6 +93,10 @@ void Deserialize(const nlohmann::json& j, AppSettings& s) {
     }
     if (j.contains("hotspot_password") && j["hotspot_password"].is_string()) {
         s.hotspot_password = j["hotspot_password"].get<std::string>();
+    }
+    if (j.contains("hotspot_band") && j["hotspot_band"].is_number_integer()) {
+        const int band = j["hotspot_band"].get<int>();
+        s.hotspot_band = (band >= 0 && band <= 3) ? band : 0;
     }
     if (j.contains("autostart") && j["autostart"].is_boolean()) {
         s.autostart = j["autostart"].get<bool>();

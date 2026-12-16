@@ -28,9 +28,25 @@ HotspotPage::HotspotPage() {
     ModeCombo().SelectedIndex(static_cast<int32_t>(cfg.hotspot_mode));
     SsidInput().Text(to_hstring(cfg.hotspot_ssid));
     PasswordInput().Password(to_hstring(cfg.hotspot_password));
+    BandCombo().SelectedIndex(cfg.hotspot_band);
 
     const auto caps = vm_->Capabilities();
-    CapabilityInfoBar().Message(to_hstring(caps.diagnostic_message));
+    std::string info = caps.diagnostic_message;
+    if (caps.mobile_hotspot_supported) {
+        const uint32_t mask = nethub::hotspot::MobileHotspot::SupportedBandMask();
+        const char* names[] = {"Otomatis", "2.4 GHz", "5 GHz", "6 GHz"};
+        std::string bands;
+        for (uint32_t i = 1; i <= 3; ++i) {
+            const bool ok = (mask & (1u << i)) != 0;
+            if (auto item = BandCombo().Items().GetAt(i).try_as<Microsoft::UI::Xaml::Controls::ComboBoxItem>()) {
+                item.IsEnabled(ok);
+            }
+            if (ok) bands += std::string(bands.empty() ? "" : ", ") + names[i];
+        }
+        info += std::string("\nBand hotspot didukung: ") + (bands.empty() ? "Otomatis saja" : bands);
+        if (!(mask & (1u << cfg.hotspot_band)) && cfg.hotspot_band != 0) BandCombo().SelectedIndex(0);
+    }
+    CapabilityInfoBar().Message(to_hstring(info));
     RefreshUi();
 }
 
@@ -67,7 +83,8 @@ void HotspotPage::RefreshUi() {
 void HotspotPage::ToggleHotspotButton_Click(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     const auto mode = static_cast<nethub::core::HotspotPreference>(
         std::max<int32_t>(0, ModeCombo().SelectedIndex()));
-    vm_->UpdateConfig(mode, to_string(SsidInput().Text()), to_string(PasswordInput().Password()));
+    vm_->UpdateConfig(mode, to_string(SsidInput().Text()), to_string(PasswordInput().Password()),
+                      std::max<int32_t>(0, BandCombo().SelectedIndex()));
     vm_->ToggleHotspot();
     RefreshUi();
 }

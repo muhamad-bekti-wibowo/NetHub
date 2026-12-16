@@ -37,7 +37,7 @@ bool HotspotManager::Start() {
     ActiveHotspotMode chosen_mode = ActiveHotspotMode::None;
 
     if (use_online) {
-        ok = mobile_hotspot_.Start(cfg.hotspot_ssid, cfg.hotspot_password, err);
+        ok = mobile_hotspot_.Start(cfg.hotspot_ssid, cfg.hotspot_password, cfg.hotspot_band, err);
         if (ok) {
             chosen_mode = ActiveHotspotMode::OnlineMobileHotspot;
         } else if (cfg.hotspot_mode == nethub::core::HotspotPreference::Auto) {
@@ -49,6 +49,9 @@ bool HotspotManager::Start() {
             }
         }
     } else {
+        if (cfg.hotspot_band != 0) {
+            logger_.Warn("Hotspot", "Pilihan band diabaikan: Wi-Fi Direct tidak bisa memilih band.");
+        }
         ok = wifi_direct_ap_.Start(cfg.hotspot_ssid, cfg.hotspot_password, err);
         if (ok) {
             chosen_mode = ActiveHotspotMode::OfflineWifiDirect;

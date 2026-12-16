@@ -30,7 +30,25 @@ winrt::Windows::Networking::NetworkOperators::NetworkOperatorTetheringManager Ge
 
 MobileHotspot::~MobileHotspot() = default;
 
-bool MobileHotspot::Start(std::string_view ssid, std::string_view passphrase, std::string& out_error) {
+uint32_t MobileHotspot::SupportedBandMask() {
+    EnsureWinRt();
+    uint32_t mask = 1;  // Auto
+    try {
+        using namespace winrt::Windows::Networking::NetworkOperators;
+        NetworkOperatorTetheringAccessPointConfiguration cfg;
+        const TetheringWiFiBand bands[] = {TetheringWiFiBand::TwoPointFourGigahertz,
+                                           TetheringWiFiBand::FiveGigahertz,
+                                           TetheringWiFiBand::SixGigahertz};
+        for (int i = 0; i < 3; ++i) {
+            if (cfg.IsBandSupported(bands[i])) mask |= (1u << (i + 1));
+        }
+    } catch (...) {
+    }
+    return mask;
+}
+
+bool MobileHotspot::Start(std::string_view ssid, std::string_view passphrase, int band,
+                          std::string& out_error) {
     EnsureWinRt();
     try {
         using namespace winrt::Windows::Networking::NetworkOperators;
@@ -48,6 +66,20 @@ bool MobileHotspot::Start(std::string_view ssid, std::string_view passphrase, st
         NetworkOperatorTetheringAccessPointConfiguration cfg;
         cfg.Ssid(winrt::to_hstring(ssid));
         cfg.Passphrase(winrt::to_hstring(passphrase));
+
+        TetheringWiFiBand wanted = TetheringWiFiBand::Auto;
+        const char* band_name = "Otomatis";
+        switch (band) {
+            case 1: wanted = TetheringWiFiBand::TwoPointFourGigahertz; band_name = "2.4 GHz"; break;
+            case 2: wanted = TetheringWiFiBand::FiveGigahertz; band_name = "5 GHz"; break;
+            case 3: wanted = TetheringWiFiBand::SixGigahertz; band_name = "6 GHz"; break;
+            default: break;
+        }
+        if (wanted != TetheringWiFiBand::Auto && !cfg.IsBandSupported(wanted)) {
+            out_error = std::string("Adapter Wi-Fi ini tidak mendukung hotspot band ") + band_name + ".";
+            return false;
+        }
+        cfg.Band(wanted);
         manager.ConfigureAccessPointAsync(cfg).get();
 
         const auto res = manager.StartTetheringAsync().get();

@@ -33,6 +33,7 @@ struct AppSettings {
     HotspotPreference hotspot_mode{HotspotPreference::Auto};
     std::string hotspot_ssid{"NetHub-Share"};
     std::string hotspot_password{"NetHub1234"};
+    int hotspot_band{0};  // 0=Auto, 1=2.4 GHz, 2=5 GHz, 3=6 GHz (hanya Mobile Hotspot)
 
     bool autostart{false};
     std::string theme{"System"};

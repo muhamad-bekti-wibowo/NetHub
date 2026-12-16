@@ -18,7 +18,8 @@ public:
     [[nodiscard]] bool IsBusy() const { return controller_.IsHotspotBusy(); }
     void UpdateConfig(nethub::core::HotspotPreference mode,
                       const std::string& ssid,
-                      const std::string& password);
+                      const std::string& password,
+                      int band);
 
     [[nodiscard]] nethub::hotspot::HotspotCapabilities Capabilities() const;
     [[nodiscard]] nethub::hotspot::HotspotStatus Status() const;

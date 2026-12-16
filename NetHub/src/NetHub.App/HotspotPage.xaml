@@ -24,6 +24,12 @@
                     <ComboBoxItem Content="Online (Mobile Hotspot)" />
                     <ComboBoxItem Content="Offline (Wi-Fi Direct AP)" />
                 </ComboBox>
+                <ComboBox x:Name="BandCombo" Header="Band Wi-Fi" SelectedIndex="0" ToolTipService.ToolTip="Hanya berlaku untuk mode Online (Mobile Hotspot)">
+                    <ComboBoxItem Content="Otomatis" />
+                    <ComboBoxItem Content="2.4 GHz" />
+                    <ComboBoxItem Content="5 GHz" />
+                    <ComboBoxItem Content="6 GHz" />
+                </ComboBox>
                 <TextBox x:Name="SsidInput" Header="SSID" Width="200" />
                 <PasswordBox x:Name="PasswordInput" Header="Password (min 8)" Width="200" />
             </StackPanel>
